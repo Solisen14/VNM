@@ -10,23 +10,31 @@ func verify_insight() -> void:
 	var game: Control = scene.instantiate()
 	root.add_child(game)
 	await process_frame
-	game.state.begin("HAL")
-	game.state.phase_time = 3.0
+	game.skip_intro_button.pressed.emit()
+	assert(game.state.phase == State.Phase.SAFE_MODE and game.designation.visible)
+	assert(game.boot_text.text.contains("ACD-001") and game.boot_text.text.contains("0/10"))
+	game.designation.text = "Pioneer"
+	game.accept_name.pressed.emit()
 	game._physics_process(0.01)
-	assert(game.insight_popup.visible, "Sensor briefing did not appear")
-	var briefed_at: float = game.state.phase_time
-	game._physics_process(1.0)
-	assert(game.state.phase_time == briefed_at, "Briefing did not pause the tutorial")
-	game.insight_open_button.pressed.emit()
-	assert(game.objective_flight != null and game.active_hud.visible, "Objective did not start docking")
-	await create_timer(0.45).timeout
-	assert(game.objective_flight == null and game.objective_docked.modulate.a == 1.0, "Objective did not finish docking")
+	assert(not game.insight_popup.visible and game.active_hud.visible, "Sensors should use the objective HUD")
+	assert(game.state.name_text == "Pioneer" and game.state.controller_identifier == "ACD-001")
+	var open_web := InputEventKey.new()
+	open_web.physical_keycode = KEY_I
+	open_web.pressed = true
+	game._unhandled_key_input(open_web)
+	assert(game.research.visible and game.research_button.text.contains("Insight Web"))
+	assert(game.insight_tree_nodes[0].text == "Core Understandings  ·  Unlocked")
+	assert(game.insight_tree_nodes[1].text.contains("Locked"))
+	game._unhandled_key_input(open_web)
 	game.state.set_phase(State.Phase.HAULING)
 	game.state.scanned = {"ore": true, "miner": true, "wreck": true}
 	game.state.active_drones = 1
 	game.state.salvage_insight_ready = true
 	game._physics_process(0.01)
-	assert(game.insight_popup.visible, "Second Insight should pause the simulation")
+	assert(game.insight_popup.visible, "Salvage Insight should pause the simulation")
+	var briefed_at: float = game.state.phase_time
+	game._physics_process(1.0)
+	assert(game.state.phase_time == briefed_at, "Briefing did not pause the tutorial")
 	assert(game.insight_headline.text.contains("Why is the ore stockpiling here?"),
 		"Missing intake motivation on second Insight popup")
 	var insight_key := InputEventKey.new()
@@ -35,11 +43,14 @@ func verify_insight() -> void:
 	game._unhandled_key_input(insight_key)
 	assert(game.state.salvage_insight_unlocked, "Opening the tree didn't unlock salvage")
 	assert(not game.insight_popup.visible, "Salvage popup stayed open")
+	assert(game.objective_flight != null and game.active_hud.visible, "Objective did not start docking")
+	await create_timer(0.45).timeout
+	assert(game.objective_flight == null and game.objective_docked.modulate.a == 1.0, "Objective did not finish docking")
 	assert(game.state.is_visible("salvage_1") and game.state.is_visible("salvage_3"),
 		"New repairable workers not pinged")
 	game.refresh()
 	assert(game.research_status.text.contains("Salvage unlocked"), "Insight tree didn't advance")
-	assert(game.research.visible and game.insight_tree_nodes.size() == 6, "Insight window did not show the progression")
+	assert(game.research.visible and game.insight_tree_nodes.size() == 7, "Insight window did not show the progression")
 	game.inventory_button.pressed.emit()
 	assert(game.inventory.visible and not game.research.visible, "Cargo button did not switch windows")
 	game.state.ore = 2
@@ -99,7 +110,7 @@ func verify_insight() -> void:
 	assert(not game.state.is_visible("ore") and game.state.command_for("ore").is_empty())
 	game.state.industry.stage = State.Industry.Stage.CONTROLLER_AWAKENED
 	game._physics_process(0.01)
-	assert(game.founder_designation.visible and game.insight_headline.text.contains("HAL"))
+	assert(game.founder_designation.visible and game.insight_headline.text.contains("Pioneer"))
 	game.founder_designation.text = "Ada"
 	game.insight_open_button.pressed.emit()
 	assert(not game.founder_designation.visible and game.state.industry.founder_name == "Ada")
@@ -129,6 +140,8 @@ func verify_insight() -> void:
 	game.map.queue_redraw()
 	await process_frame
 	game.restart()
+	assert(game.state.phase == State.Phase.CINEMATIC and game.state.opening.time == 0.0)
+	assert(not game.state.core_understanding and game.state.name_text.is_empty())
 	assert(not game.research.visible and not game.inventory.visible and not game.active_hud.visible,
 		"Restart left a gameplay overlay open")
 	print("PASS: VNM Insight windows, objective HUD and refinery placement controls")

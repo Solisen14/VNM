@@ -6,8 +6,8 @@ const Industry = State.Industry
 
 func _initialize() -> void:
 	var game := State.new()
-	assert(game.begin("HAL"))
-	wait_until(game, func() -> bool: return game.phase == State.Phase.SENSORS)
+	wait_until(game, func() -> bool: return game.phase == State.Phase.SAFE_MODE)
+	assert(game.begin("HAL") and game.core_understanding)
 	game.mark_zoom(1.0, 0.8)
 	game.mark_zoom(0.8, 1.0)
 	game.tick(0.1, 0.0, 0.0)
@@ -15,6 +15,9 @@ func _initialize() -> void:
 	wait_until(game, func() -> bool: return game.phase == State.Phase.FLIGHT)
 	game.tick(0.1, 1.0, 1.0)
 	assert(game.phase == State.Phase.FLIGHT, "Flight briefing cut away immediately")
+	game.tick(State.TUTORIAL_PRACTICE_TIME + 0.05, 0.0, 0.0)
+	assert(game.phase == State.Phase.FLIGHT, "Flight test skipped reverse thrust")
+	game.tick(0.1, 0.0, -1.0)
 	wait_until(game, func() -> bool: return game.phase == State.Phase.WAYFINDING)
 	game.plot_move(Vector2(120, 80))
 	wait_until(game, func() -> bool: return game.phase == State.Phase.CONTACTS)
@@ -236,6 +239,7 @@ func verify_commissioning(game: State) -> void:
 	assert(industry.salvage.installed["controller_2"] == Industry.Salvage.REQUIREMENTS["controller_2"] and industry.refinery.controller_id == 0)
 	assert(industry.stage == Industry.Stage.CONTROLLER_AWAKENED and industry.founder_position == Industry.FOUNDER_SITE)
 	assert(industry.send_founder_to_refinery("  Ada  ") and industry.contact_name("controller_2") == "Ada")
+	assert(industry.founder_identifier == "ACD-002")
 	wait_until(game, func() -> bool: return industry.stage == Industry.Stage.COMMISSION)
 	assert(industry.founder_position == industry.dock_port() and industry.refinery.controller_id == 2)
 	assert(industry.refinery.accepts_material("Fe") and not industry.refinery.accepts_material("Cu"))

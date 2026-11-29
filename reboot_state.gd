@@ -2,9 +2,12 @@ extends RefCounted
 
 const WorkerMotion = preload("res://worker_motion.gd")
 const OreField = preload("res://ore_field.gd")
+const Opening = preload("res://opening.gd")
+const Awakening = preload("res://awakening.gd")
+const Identity = preload("res://controller_identity.gd")
 const Industry = preload("res://industrial_tutorial.gd")
 
-enum Phase { SAFE_MODE, DIAGNOSTICS, SENSORS, FLIGHT, WAYFINDING, COMMS, CONTACTS, FIELD_REPAIR, ORDERS, HAULING }
+enum Phase { CINEMATIC = -1, SAFE_MODE = 0, DIAGNOSTICS, SENSORS, FLIGHT, WAYFINDING, COMMS, CONTACTS, FIELD_REPAIR, ORDERS, HAULING }
 enum RefineryPhase { BURIED, EXPOSED, SITE, DISCONNECTING, EXTRACTING, HAULING, ANCHORING, PLACED }
 
 const ORE_REQUIRED := 3
@@ -93,7 +96,13 @@ const CONTACTS := ["ore", "miner", "wreck", "parts_a", "parts_b", "stockpile", "
 const PRIMARY := ["ore", "miner", "wreck"]
 
 var contacts := CONTACTS + Industry.CONTACTS
-var phase := Phase.SAFE_MODE
+var phase := Phase.CINEMATIC
+var opening := Opening.new()
+var core_understanding := false
+var autonomous_recovery := false
+var controller_identifier: String:
+	get:
+		return Identity.PLAYER
 var name_text := ""
 var phase_time := 0.0
 var practice_time := 0.0
@@ -135,6 +144,7 @@ var zoomed_in := false
 var zoomed_out := false
 var turned := false
 var thrust_used := false
+var reverse_used := false
 var miner_position := MINER
 var miner_heading := -0.25
 var miner_cargo := 0
@@ -406,12 +416,25 @@ func field_remaining_material() -> Dictionary:
 
 
 func begin(designation: String) -> bool:
-	var cleaned := designation.strip_edges()
-	if phase != Phase.SAFE_MODE or cleaned.is_empty():
+	if phase != Phase.SAFE_MODE:
 		return false
-	name_text = cleaned
-	set_phase(Phase.DIAGNOSTICS)
+	var cleaned := designation.strip_edges().substr(0, 20)
+	name_text = cleaned if not cleaned.is_empty() else controller_identifier
+	set_phase(Phase.SENSORS)
 	return true
+
+func skip_opening() -> bool:
+	if phase not in [Phase.CINEMATIC, Phase.DIAGNOSTICS]:
+		return false
+	if phase == Phase.CINEMATIC:
+		opening.advance(Opening.HANDOFF_AT - opening.time)
+	unlock_core_understanding()
+	set_phase(Phase.SAFE_MODE)
+	return true
+
+func unlock_core_understanding() -> void:
+	autonomous_recovery = true
+	core_understanding = true
 
 func set_phase(next: Phase) -> void:
 	phase = next
@@ -424,9 +447,17 @@ func tick(delta: float, turn: float, thrust: float) -> void:
 	phase_time += delta
 	notice_time = maxf(0, notice_time - delta)
 	match phase:
+		Phase.CINEMATIC:
+			opening.advance(delta)
+			if opening.time >= Opening.HANDOFF_AT:
+				set_phase(Phase.DIAGNOSTICS)
 		Phase.DIAGNOSTICS:
-			if phase_time >= 3.0:
-				set_phase(Phase.SENSORS)
+			if phase_time >= Awakening.CORE_AT:
+				unlock_core_understanding()
+			elif phase_time >= 8.1:
+				autonomous_recovery = true
+			if phase_time >= Awakening.DESIGNATION_AT:
+				set_phase(Phase.SAFE_MODE)
 		Phase.SENSORS:
 			if zoomed_in and zoomed_out and finish_practice(delta):
 				set_phase(Phase.FLIGHT)
@@ -436,7 +467,7 @@ func tick(delta: float, turn: float, thrust: float) -> void:
 	if phase >= Phase.FLIGHT:
 		fly(delta, turn, thrust)
 		tick_work(delta)
-	if phase == Phase.FLIGHT and turned and thrust_used and finish_practice(delta):
+	if phase == Phase.FLIGHT and turned and thrust_used and reverse_used and finish_practice(delta):
 		set_phase(Phase.WAYFINDING)
 	if phase == Phase.HAULING:
 		tick_miner(delta)
@@ -457,7 +488,8 @@ func fly(delta: float, turn: float, thrust: float) -> void:
 		cancel_work()
 		heading = wrapf(heading + turn * TURN_SPEED * delta, -PI, PI)
 		turned = turned or turn != 0
-		thrust_used = thrust_used or thrust != 0
+		thrust_used = thrust_used or thrust > 0.0
+		reverse_used = reverse_used or thrust < 0.0
 	var desired_velocity := Vector2.from_angle(heading) * thrust * MAX_SPEED
 	var acceleration := ACCELERATION if thrust != 0.0 or has_destination else DRIFT_DECELERATION
 	if has_destination:
@@ -498,6 +530,9 @@ func mark_zoom(previous: float, current: float) -> void:
 
 func plot_move(point: Vector2) -> void:
 	if phase < Phase.WAYFINDING:
+		return
+	if phase == Phase.WAYFINDING and player.distance_to(point) < 64.0:
+		report("Choose a waypoint farther from your vessel")
 		return
 	cancel_work()
 	destination = point.clamp(WORLD.position + Vector2.ONE, WORLD.end - Vector2.ONE)
@@ -589,26 +624,26 @@ func interaction_hint(contact: String) -> String:
 	if contact == "ore" and phase == Phase.FIELD_REPAIR and ore >= ORE_REQUIRED:
 		return "Field Repair ore secured. Recover the two spare parts."
 	if contact == "ore" and controller_load() >= HOLD:
-		return "HAL's hold is full. Right-click the Collection Point to unload before mining again."
+		return "Your hold is full. Right-click the Collection Point to unload before mining again."
 	if contact == "stockpile" and phase >= Phase.HAULING:
 		if ore > 0 or hull_cargo > 0:
-			return "Right-click to unload HAL's materials. Click again to collect repair supplies."
+			return "Right-click to unload your materials. Click again to collect repair supplies."
 		if salvage_insight_unlocked and repair_kits == 0:
 			if not has_worker_capacity():
 				return "Coordination limit reached: %d active drones." % DRONE_CAPACITY
 			if controller_load() + 3 > HOLD:
-				return "Repair supplies take 3 cargo spaces. Free space in HAL's hold first."
+				return "Repair supplies take 3 cargo spaces. Free space in your hold first."
 			if stock_fe < 2 or stock_cu < 1:
 				return "Repair supplies require 2 Fe and 1 Cu at the Collection Point. Continue mining."
 			return "Right-click here to collect repair supplies (2 Fe + 1 Cu), then visit a damaged worker."
 	var index := salvage_index(contact)
 	if index >= 0 and salvage_insight_unlocked and not bool(salvage_workers[index]["active"]):
 		if not has_worker_capacity():
-			return "HAL has reached its %d-drone coordination limit." % DRONE_CAPACITY
+			return "You have reached the %d-drone coordination limit." % DRONE_CAPACITY
 		if repair_kits > 0:
 			return "Ready to repair. Right-click this worker to install the supplies."
 		if controller_load() + 3 > HOLD:
-			return "Repair needs 2 Fe + 1 Cu. First unload HAL's cargo at the Collection Point."
+			return "Repair needs 2 Fe + 1 Cu. First unload your cargo at the Collection Point."
 		if stock_fe < 2 or stock_cu < 1:
 			return "Repair needs 2 Fe + 1 Cu. Mine more material and deposit it at the Collection Point."
 		return "Repair needs 2 Fe + 1 Cu. Right-click the Collection Point to collect supplies, then return."
@@ -703,7 +738,7 @@ func execute(contact: String, action: String) -> void:
 			cargo_cu += int(raw["Cu"])
 			cargo_si += int(raw["Si"])
 			manual_rock = -1
-			report("Raw sample recovered · %d units in HAL's hold" % ore)
+			report("Raw sample recovered · %d units aboard" % ore)
 		"Recover spare part":
 			if controller_load() < HOLD:
 				parts += 1
@@ -727,14 +762,14 @@ func execute(contact: String, action: String) -> void:
 			report("Field Repair complete · Miner 031 autonomously mining")
 		"Unload raw ore":
 			deposit_ore(cargo_fe, cargo_cu, cargo_si)
-			report("HAL deposited %d raw units at the Collection Point" % ore)
+			report("Deposited %d raw units at the Collection Point" % ore)
 			ore = 0
 			cargo_fe = 0
 			cargo_cu = 0
 			cargo_si = 0
 		"Unload hull feedstock":
 			hull_stock += hull_cargo
-			report("HAL deposited %d hull units at the Collection Point" % hull_cargo)
+			report("Deposited %d hull units at the Collection Point" % hull_cargo)
 			hull_cargo = 0
 		"Salvage refinery access plating":
 			if manual_hull_site < 0:
@@ -742,7 +777,7 @@ func execute(contact: String, action: String) -> void:
 			var cut := extract_hull(manual_hull_site, mini(3, HOLD - controller_load()))
 			hull_cargo += cut
 			if cut > 0 and not refinery_exposed:
-				report("HAL recovered %d refinery-access hull units" % cut)
+				report("Recovered %d refinery-access hull units" % cut)
 			manual_hull_site = -1
 		"Scan Collection Point":
 			industry.production.storage_design = true
@@ -1093,7 +1128,7 @@ func refinery_placement_error(point: Vector2) -> String:
 	if point.y + REFINERY_CLEARANCE > HULL_BOUNDS.position.y:
 		return "Choose open space above the hull"
 	if not is_charted(point):
-		return "Survey the site with HAL first"
+		return "Survey the site with your local sensors first"
 	if point.distance_to(Industry.REACTOR_STAGING) > 800.0:
 		return "Keep the refinery near the Asterion"
 	if Geometry2D.get_closest_point_to_segment(point, Industry.REACTOR_BAY, Industry.REACTOR_STAGING).distance_to(point) < 174.0:
@@ -1101,7 +1136,7 @@ func refinery_placement_error(point: Vector2) -> String:
 	if point.distance_to(REFINERY_STAGING) < 28.0:
 		return "Clear the recovery staging area"
 	if not refinery_in_range(REFINERY_STAGING) or not refinery_in_range(point):
-		return "Keep the staging area and site within HAL’s link"
+		return "Keep the staging area and site within your link"
 	# Check the swept footprint of the straight tow, including clearance at the destination.
 	var cache_clearance := REFINERY_CLEARANCE + 35.0
 	var near_cache := Geometry2D.get_closest_point_to_segment(STOCKPILE, REFINERY_STAGING, point)

@@ -13,6 +13,7 @@ func run_checks() -> void:
 	var game: Control = scene.instantiate()
 	root.add_child(game)
 	await process_frame
+	game.state.skip_opening()
 	game.state.begin("HAL")
 	game.state.set_phase(State.Phase.HAULING)
 	game.state.scanned = {"ore": true, "miner": true, "wreck": true}

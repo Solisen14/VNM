@@ -171,13 +171,7 @@ func draw_opening() -> void:
 		var header := "ORE TRANSFER ACTIVE" if elapsed < 4.5 else "FLEET RECALL"
 		write(Vector2(20, 28), header, CYAN, 16)
 	elif elapsed < game.REBOOT_AT:
-		var age: float = elapsed - game.BLAST_AT
-		var origin := screen_point(Vector2(98, 50))
-		var flash := maxf(0.0, 1.0 - age * 3.25)
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.02, 0.02, clampf(age * 1.6, 0.0, 1.0)))
-		draw_circle(origin, 38 + age * 155, Color(1.0, 0.58, 0.29, flash), true, -1, true)
-		draw_arc(origin, 28 + age * 390, 0, TAU, 84, Color(1.0, 0.64, 0.37, 0.70 * flash), 2, true)
-		draw_rect(Rect2(Vector2.ZERO, size), Color(1.0, 0.90, 0.74, flash * 0.55))
+		draw_opening_blast(screen_point(Vector2(98, 50)), elapsed - game.BLAST_AT)
 	else:
 		var boot_age: float = elapsed - game.REBOOT_AT
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.05, 0.05, maxf(0.0, 0.96 - boot_age * 0.65)))
@@ -190,6 +184,13 @@ func draw_opening() -> void:
 				write(Vector2(24, 116 + 20 * i), "%s   /   PEER ONLINE" % game.state.shipmates[i].to_upper(), CYAN, 14)
 		if boot_age > 1.1:
 			draw_craft(game.state.player, 0.30, CYAN, true, 1.0)
+
+func draw_opening_blast(origin: Vector2, age: float) -> void:
+	var flash := maxf(0.0, 1.0 - age * 3.25)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.02, 0.02, clampf(age * 1.6, 0.0, 1.0)))
+	draw_circle(origin, 38 + age * 155, Color(1.0, 0.58, 0.29, flash), true, -1, true)
+	draw_arc(origin, 28 + age * 390, 0, TAU, 84, Color(1.0, 0.64, 0.37, 0.70 * flash), 2, true)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(1.0, 0.90, 0.74, flash * 0.55))
 
 func draw_craft(location: Vector2, heading: float, tint: Color, lights: bool, scale_factor: float) -> void:
 	var center := screen_point(location)

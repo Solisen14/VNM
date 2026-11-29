@@ -7,7 +7,8 @@ const Motion = preload("res://worker_motion.gd")
 
 func _initialize() -> void:
 	var state := State.new()
-	assert(state.phase == State.Phase.SAFE_MODE, "Safe-mode opening changed")
+	assert(state.phase == State.Phase.CINEMATIC, "Asterion cinematic missing")
+	assert(state.skip_opening())
 	assert(state.begin("HAL"), "Designation no longer works")
 	state.set_phase(State.Phase.CONTACTS)
 	for contact in State.PRIMARY:
