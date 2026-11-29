@@ -644,7 +644,7 @@ func execute(contact: String, action: String) -> void:
 	if command_for(contact) != action:
 		return
 	if contact in Industry.CONTACTS:
-		industry.execute(self, action)
+		industry.execute(self, contact, action)
 		return
 	match action:
 		"Approach and scan":

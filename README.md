@@ -64,11 +64,11 @@ Keep HAL in communications range while the crew tows and anchors the assembly. P
 
 ## Restore industrial operations
 
-Recover three service components from the authorized locker or let a worker deliver them. Right-click the refinery to install them. The recovered auxiliary fusion reactor needs its compartment stripped, the intact assembly towed and placed near the refinery, and two service components installed.
+Scan the **Ore sorting assembly** to identify its Structural Frame, Control Module, and Power Module. HAL or an autonomous worker can cut its access plating, disconnect its components, and deliver them to the refinery. Right-click the refinery to install them. Strip, recover, and place the auxiliary reactor, then restore it with a Drive Assembly and Power Module salvaged from its **Reactor coolant pump**.
 
-When enough conduit has reached the reactor, use **Route power cable** and choose a surveyed waypoint between the structures. Workers install the route using the reserved conduit. Follow the control-frequency anomaly west to chart the rich deposit and find Controller 2. Scan the craft, recover and deliver two control modules from the service locker, then restore it.
+Scan the **Power distribution trunk** and deliver its recovered Power Conduit Segments to the reactor. Use **Route power cable** to choose a surveyed waypoint and have a worker install the reserved segments. Follow the control-frequency anomaly west to find Controller 2. Scan the craft, then recover a Control Module and Drive Assembly from the Asterion’s **Docking avionics rack** and bring them back for the repair.
 
-Controller 2 autonomously flies to and docks at the refinery. Choose **Fe**, **Cu**, or **Si** once to specialize the refinery. After commissioning it is **Online / Idle**, and the **Logistics / Hauling** Insight unlocks. The auxiliary reactor has a finite starter reserve. Storage construction, bulk material hauling and refining throughput follow in the next chapter.
+Controller 2 flies to and docks at Refinery 01. The refinery is dedicated to **Iron (Fe)** and commissions automatically after docking. At **Online / Idle**, the **Logistics / Hauling** Insight unlocks. The auxiliary reactor has a finite starter reserve. Storage construction, bulk material hauling and refining throughput follow in the next chapter.
 
 ## Earlier Dock 03 mission
 

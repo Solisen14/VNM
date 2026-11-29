@@ -215,7 +215,7 @@ func _draw() -> void:
 				continue
 			var worker_position: Vector2 = worker["position"]
 			if state.is_charted(worker_position):
-				draw_worker_light(worker_position, float(worker["heading"]), true, int(worker["cargo"]) > 0 or (state.industry.crew == state.salvage_workers.find(worker) and state.industry.job_cargo > 0))
+				draw_worker_light(worker_position, float(worker["heading"]), true, int(worker["cargo"]) > 0 or (state.industry.crew == state.salvage_workers.find(worker) and not state.industry.salvage.worker.is_empty()))
 				if float(worker["time"]) > 0.0:
 					var duration: float = (State.HULL_CUT_TIME if String(worker["task"]) == "hull" else State.MINER_EXTRACTION_TIME) if bool(worker["to_hull"]) else State.MINER_UNLOAD_TIME
 					draw_work_arc(screen_point(worker_position), 12.0, float(worker["time"]) / duration)
@@ -600,6 +600,21 @@ func draw_auxiliary_reactor(point: Vector2, tint: Color, active: bool) -> void:
 
 func draw_industrial_signals(state: State) -> void:
 	var industry := state.industry
+	var source := industry.salvage.authorized
+	if not source.is_empty():
+		var at := screen_point(industry.position_of(source))
+		var bounds := Rect2(at - Vector2(32, 19) * zoom, Vector2(64, 38) * zoom)
+		draw_rect(bounds, Color("#222c2f"))
+		draw_rect(bounds, AMBER, false, maxf(1.0, zoom))
+		match industry.salvage.access[source]:
+			Industry.Salvage.Access.UNSCANNED, Industry.Salvage.Access.COVERED:
+				draw_rect(bounds.grow(-3.0 * zoom), Color("#68665b"))
+			Industry.Salvage.Access.MOUNTED, Industry.Salvage.Access.RELEASED:
+				var units := Industry.Parts.count(industry.salvage.stock[source])
+				for i in range(mini(units, 5)):
+					var bay := Rect2(bounds.position + Vector2(6 + i * 11, 11) * zoom, Vector2(8, 16) * zoom)
+					draw_rect(bay, Color("#87948d"))
+					draw_line(bay.position, Vector2(bay.end.x, bay.position.y), CYAN, 1.0)
 	if industry.stage == Industry.Stage.REACTOR_CUT or industry.stage == Industry.Stage.REACTOR_RELEASE:
 		var area := Rect2(screen_point(REACTOR_PEEL_BOUNDS.position), REACTOR_PEEL_BOUNDS.size * zoom)
 		draw_rect(area, AMBER, false, 1.0)

@@ -95,11 +95,9 @@ func verify_insight() -> void:
 	game.map.queue_redraw()
 	await process_frame
 	assert(not game.state.is_visible("controller_2"))
-	game.state.industry.stage = State.Industry.Stage.SPECIALIZE
+	game.state.industry.stage = State.Industry.Stage.COMMISSION
 	game.refresh()
-	assert(game.material_choices.visible and game.material_choices.get_child_count() == 3)
-	game.material_choices.get_child(1).pressed.emit()
-	assert(game.state.industry.refinery.specialization == "Cu" and not game.material_choices.visible)
+	assert(game.state.industry.refinery.specialization == "Fe" and game.prompt.text.contains("Commissioning"))
 	game.restart()
 	assert(not game.research.visible and not game.inventory.visible and not game.active_hud.visible,
 		"Restart left a gameplay overlay open")
