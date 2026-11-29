@@ -39,3 +39,5 @@ jobs:
         run: Godot_v${{ matrix.version }}-stable_linux.x86_64 --headless --path . --script res://tests/pass3_ui_smoke.gd
       - name: Shared autonomous worker decisions and HAL salvage access
         run: Godot_v${{ matrix.version }}-stable_linux.x86_64 --headless --path . --script res://tests/autonomous_worker_smoke.gd
+      - name: Iron production, logistics, storage and conservation
+        run: Godot_v${{ matrix.version }}-stable_linux.x86_64 --headless --path . --script res://tests/pass5_production_smoke.gd

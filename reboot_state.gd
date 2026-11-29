@@ -226,7 +226,7 @@ func controller_load() -> int:
 	return ore + hull_cargo + parts + repair_kits * 3 + industry.hal_load()
 
 func can_collect_repair_supplies() -> bool:
-	return salvage_insight_unlocked and has_worker_capacity() and repair_kits == 0 and controller_load() + 3 <= HOLD and stock_fe >= 2 and stock_cu >= 1
+	return salvage_insight_unlocked and has_worker_capacity() and repair_kits == 0 and controller_load() + 3 <= HOLD and stock_fe - industry.production.reserved_raw_fe() >= 2 and stock_cu >= 1
 
 func manual_ore_destination() -> Vector2:
 	if manual_rock < 0 or rock_remaining(manual_rock) <= 0:
@@ -566,6 +566,8 @@ func command_for(contact: String) -> String:
 				return "Unload raw ore"
 			if hull_cargo > 0:
 				return "Unload hull feedstock"
+			if industry.production.storage_insight and not industry.production.storage_design:
+				return "Scan Collection Point"
 			if can_collect_repair_supplies():
 				return "Collect repair supplies"
 		"wreck":
@@ -742,6 +744,9 @@ func execute(contact: String, action: String) -> void:
 			if cut > 0 and not refinery_exposed:
 				report("HAL recovered %d refinery-access hull units" % cut)
 			manual_hull_site = -1
+		"Scan Collection Point":
+			industry.production.storage_design = true
+			report("Material Storage Insight · Collection Platform construction unlocked")
 		"Collect repair supplies":
 			stock_ore -= 3
 			stock_fe -= 2

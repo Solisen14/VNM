@@ -251,8 +251,11 @@ func verify_commissioning(game: State) -> void:
 	var independent := Industry.Refinery.new()
 	assert(independent.select_material("Si"))
 	assert(independent.receive_raw("Cu", 10) == 0)
-	assert(independent.receive_raw("Si", Industry.Refinery.BUFFER_CAPACITY + 1) == Industry.Refinery.BUFFER_CAPACITY)
+	assert(independent.receive_raw("Si", Industry.Refinery.INPUT_CAPACITY + 1) == Industry.Refinery.INPUT_CAPACITY)
 	assert(industry.refinery.specialization == "Fe" and industry.refinery.raw_input == 0)
+	game.plot_move(industry.refinery.position)
+	wait_until(game, func() -> bool: return industry.production.first_ingot)
+	assert(industry.refinery.total_refined == 1 and industry.refinery.refined_output == 1)
 	industry.energy = 0.001
 	game.tick(1.0, 0.0, 0.0)
 	assert(industry.energy == 0.0 and not industry.refinery.can_operate())

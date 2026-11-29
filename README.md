@@ -68,7 +68,17 @@ Scan the **Ore sorting assembly** to identify its Structural Frame, Control Modu
 
 Scan the **Power distribution trunk** and deliver its recovered Power Conduit Segments to the reactor. Use **Route power cable** to choose a surveyed waypoint and have a worker install the reserved segments. Follow the control-frequency anomaly northwest. The newly surveyed ore field has 624 units and workers start mining it on their next available trip. Empty ore fields lose their contact marker. Hover over the **Collection Point** to see raw totals and Fe, Cu, and Si on hand. Scan the craft, then recover a Control Module and Drive Assembly from the Asterion’s **Docking avionics rack** and bring them back for the repair.
 
-After restoring Controller 2, read its transmission and optionally enter a new designation before sending it to dock at Refinery 01. The refinery is dedicated to **Iron (Fe)** and commissions automatically after docking. At **Online / Idle**, the **Logistics / Hauling** Insight unlocks. The auxiliary reactor has a finite starter reserve. Storage construction, bulk material hauling and refining throughput follow in the next chapter.
+After restoring Controller 2, read its transmission and optionally enter a new designation before sending it to dock at Refinery 01. The refinery is dedicated to **Iron (Fe)** and commissions automatically after docking. At **Online / Idle**, the **Logistics / Hauling** Insight unlocks. The auxiliary reactor has a finite starter reserve. Workers automatically deliver iron ore from the Collection Point once the refinery is commissioned.
+
+## The first production chain
+
+Refinery 01 converts one raw Fe into one Iron Ingot in about four seconds. Select it to inspect its power, work progress, and two 50-unit buffers. General-purpose workers deliver only raw Fe to it. The Collection Point keeps receiving and tracking raw Fe, Cu, and Si.
+
+The first ingot opens two independent objectives. **Industrial Expansion** records the need for future Cu and Si refineries and the manufacturing capability they require. **Restore Sensor Array** can be investigated now by right-clicking the array on the Asterion. HAL travels there and scans it. Full restoration is future work.
+
+At **50 / 50 Iron Ingots**, production stops and the **Material Storage** Insight appears. Right-click the original Collection Point to scan its design. Select **Build Collection Platform** and click a surveyed, reachable site above the hull. Workers deliver **10 Iron Ingots** from the refinery, then anchor the platform. Workers can then store up to **500 Iron Ingots** there. Clearing refinery output space lets production resume when power and raw iron are available.
+
+This pass builds one platform and schedules one logistics job at a time. A loaded worker holds its material while out of link and delivers when communications return. Fuel replenishment, Sensor Array activation, the Autofactory, and additional refinery types follow in later passes.
 
 ## Earlier Dock 03 mission
 
