@@ -105,7 +105,7 @@ func _gui_input(event: InputEvent) -> void:
 					game.left_command(world_point(event.position))
 				MOUSE_BUTTON_RIGHT:
 					var contact := at_marker(event.position)
-					if contact.is_empty() and game.state.scanned.has("ore"):
+					if contact.is_empty() and game.state.is_visible("ore") and game.state.scanned.has("ore"):
 						var under_cursor := world_point(event.position)
 						if game.state.is_charted(under_cursor) and OreField.within_field(under_cursor):
 							contact = "ore"
@@ -117,7 +117,7 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 	elif event is InputEventMouseMotion:
 		hover = at_marker(event.position)
-		if hover.is_empty() and game.state.scanned.has("ore"):
+		if hover.is_empty() and game.state.is_visible("ore") and game.state.scanned.has("ore"):
 			var under_cursor := world_point(event.position)
 			if game.state.is_charted(under_cursor) and OreField.within_field(under_cursor):
 				hover = "ore"
@@ -215,7 +215,7 @@ func _draw() -> void:
 				continue
 			var worker_position: Vector2 = worker["position"]
 			if state.is_charted(worker_position):
-				draw_worker_light(worker_position, float(worker["heading"]), true, int(worker["cargo"]) > 0 or (state.industry.crew == state.salvage_workers.find(worker) and state.industry.job_cargo > 0))
+				draw_worker_light(worker_position, float(worker["heading"]), true, int(worker["cargo"]) > 0)
 				if float(worker["time"]) > 0.0:
 					var duration: float = (State.HULL_CUT_TIME if String(worker["task"]) == "hull" else State.MINER_EXTRACTION_TIME) if bool(worker["to_hull"]) else State.MINER_UNLOAD_TIME
 					draw_work_arc(screen_point(worker_position), 12.0, float(worker["time"]) / duration)
@@ -224,6 +224,7 @@ func _draw() -> void:
 			draw_contact(state, contact)
 	draw_controller(state)
 	draw_field_composition(state)
+	draw_collection_tooltip(state)
 	if not state.work_action.is_empty():
 		draw_work_arc(screen_point(state.player), 32 * clampf(zoom, 0.5, 1.55), state.work_fraction())
 	draw_string(get_theme_default_font(), Vector2(17, size.y - 18),
@@ -468,8 +469,20 @@ func draw_ore_field() -> void:
 		var bounds := Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
 		draw_texture_rect(rock_textures[index], Rect2(screen_point(bounds.position), bounds.size * zoom), false)
 
+func draw_collection_tooltip(state: State) -> void:
+	if hover != "stockpile" or not state.is_visible("stockpile") or get_viewport().gui_get_hovered_control() != self:
+		return
+	var at := contact_screen_point("stockpile") + Vector2(16, 14)
+	at = at.clamp(Vector2(12, 12), size - Vector2(238, 84))
+	var card := Rect2(at, Vector2(226, 72))
+	draw_rect(card, Color("#152522"))
+	draw_rect(card, Color("#658576"), false)
+	write(at + Vector2(10, 20), "COLLECTION POINT", CYAN, 12)
+	write(at + Vector2(10, 39), "Raw ore: %d units" % state.stock_ore, Color("#c1ced0"), 12)
+	write(at + Vector2(10, 57), "Fe %d     Cu %d     Si %d" % [state.stock_fe, state.stock_cu, state.stock_si], Color("#c1ced0"), 12)
+
 func draw_field_composition(state: State) -> void:
-	if not state.scanned.has("ore"):
+	if not state.is_visible("ore") or not state.scanned.has("ore"):
 		return
 	if hover != "ore" and zoom < 1.65:
 		return
@@ -542,7 +555,6 @@ func draw_refinery_marker(state: State) -> void:
 	var at := screen_point(state.refinery_position)
 	var title := "REFINERY / IN TOW"
 	match state.refinery_phase:
-		State.RefineryPhase.STAGED: title = "REFINERY / STAGED"
 		State.RefineryPhase.ANCHORING: title = "REFINERY / ANCHORING"
 		State.RefineryPhase.PLACED: title = "REFINERY / OFFLINE"
 	write(at + Vector2(-State.REFINERY_SIZE.x * zoom * 0.5, -State.REFINERY_SIZE.y * zoom * 0.5 - 8.0),
@@ -600,6 +612,21 @@ func draw_auxiliary_reactor(point: Vector2, tint: Color, active: bool) -> void:
 
 func draw_industrial_signals(state: State) -> void:
 	var industry := state.industry
+	var source := industry.salvage.authorized
+	if not source.is_empty():
+		var at := screen_point(industry.position_of(source))
+		var bounds := Rect2(at - Vector2(32, 19) * zoom, Vector2(64, 38) * zoom)
+		draw_rect(bounds, Color("#222c2f"))
+		draw_rect(bounds, AMBER, false, maxf(1.0, zoom))
+		match industry.salvage.access[source]:
+			Industry.Salvage.Access.UNSCANNED, Industry.Salvage.Access.COVERED:
+				draw_rect(bounds.grow(-3.0 * zoom), Color("#68665b"))
+			Industry.Salvage.Access.MOUNTED, Industry.Salvage.Access.RELEASED:
+				var units := Industry.Parts.count(industry.salvage.stock[source])
+				for i in range(mini(units, 5)):
+					var bay := Rect2(bounds.position + Vector2(6 + i * 11, 11) * zoom, Vector2(8, 16) * zoom)
+					draw_rect(bay, Color("#87948d"))
+					draw_line(bay.position, Vector2(bay.end.x, bay.position.y), CYAN, 1.0)
 	if industry.stage == Industry.Stage.REACTOR_CUT or industry.stage == Industry.Stage.REACTOR_RELEASE:
 		var area := Rect2(screen_point(REACTOR_PEEL_BOUNDS.position), REACTOR_PEEL_BOUNDS.size * zoom)
 		draw_rect(area, AMBER, false, 1.0)

@@ -5,12 +5,13 @@ const OreField = preload("res://ore_field.gd")
 const Industry = preload("res://industrial_tutorial.gd")
 
 enum Phase { SAFE_MODE, DIAGNOSTICS, SENSORS, FLIGHT, WAYFINDING, COMMS, CONTACTS, FIELD_REPAIR, ORDERS, HAULING }
-enum RefineryPhase { BURIED, EXPOSED, DISCONNECTING, EXTRACTING, STAGED, HAULING, ANCHORING, PLACED }
+enum RefineryPhase { BURIED, EXPOSED, SITE, DISCONNECTING, EXTRACTING, HAULING, ANCHORING, PLACED }
 
 const ORE_REQUIRED := 3
 const PARTS_REQUIRED := 2
 const HOLD := 5
 const GRID := 32
+const TUTORIAL_PRACTICE_TIME := 1.75
 const SENSOR_RANGE := 245.0
 const INTERACT_RANGE := 82.0
 const TURN_SPEED := 1.12
@@ -95,6 +96,7 @@ var contacts := CONTACTS + Industry.CONTACTS
 var phase := Phase.SAFE_MODE
 var name_text := ""
 var phase_time := 0.0
+var practice_time := 0.0
 var player := Vector2.ZERO
 var heading := 0.0
 var velocity := Vector2.ZERO
@@ -261,9 +263,7 @@ func link_status() -> String:
 # Shared 50/50 generation priorities. Before the Insight, only mining is
 # eligible. The worker picks its next task at the completion of a delivery.
 func pick_autonomous_task(identity: int, assignment: int, origin: Vector2) -> String:
-	var rock := OreField.nearest_viable_rock(
-		STOCKPILE, player, COMMS_RANGE, asteroid_mined, assignment
-	)
+	var rock := nearest_mining_rock(assignment)
 	var mining_possible := rock >= 0
 	var salvage_possible := closest_open_salvage_site(origin) >= 0
 	if not mining_possible and not salvage_possible:
@@ -320,20 +320,48 @@ func assign_worker_task(worker: Dictionary, identity: int) -> bool:
 		worker["site_index"] = site
 		return site >= 0
 	if task == "ore":
-		var rock := OreField.nearest_viable_rock(
-			STOCKPILE, player, COMMS_RANGE, asteroid_mined, int(worker["assignments"])
-		)
+		var rock := nearest_mining_rock(int(worker["assignments"]))
 		worker["rock"] = rock
 		if rock < 0:
 			return false
-		worker["worksite"] = OreField.near_surface(rock, STOCKPILE)
+		worker["worksite"] = mining_surface(rock)
 		return true
 	return false
 
+func nearest_mining_rock(assignment: int) -> int:
+	if industry.rich_field_discovered:
+		var best := -1
+		var best_score := INF
+		for i in range(Industry.RICH_ROCKS):
+			var index := OreField.ROCK_COUNT + i
+			if rock_remaining(index) <= 0:
+				continue
+			var surface := mining_surface(index)
+			if surface.distance_to(player) > COMMS_RANGE:
+				continue
+			var score := surface.distance_to(STOCKPILE) + sin(i * 7.23 + assignment * 1.79) * 6.0
+			if score < best_score:
+				best_score = score
+				best = index
+		if best >= 0:
+			return best
+	return OreField.nearest_viable_rock(STOCKPILE, player, COMMS_RANGE, asteroid_mined, assignment)
+
+func mining_surface(index: int) -> Vector2:
+	if index < OreField.ROCK_COUNT:
+		return OreField.near_surface(index, STOCKPILE)
+	var local_index := index - OreField.ROCK_COUNT
+	var offset := Industry.RICH_FIELD - OreField.CENTER
+	return OreField.near_surface(local_index, STOCKPILE - offset) + offset
+
 func rock_remaining(index: int) -> int:
+	if index >= OreField.ROCK_COUNT:
+		return Industry.RICH_UNITS_PER_ROCK - industry.rich_mined[index - OreField.ROCK_COUNT]
 	return maxi(0, OreField.rock_capacity(index) - asteroid_mined[index])
 
 func extract_rock(index: int, count: int) -> Dictionary:
+	if index >= OreField.ROCK_COUNT:
+		return industry.mine_rich_rock(index - OreField.ROCK_COUNT, count)
 	var yield_amount := mini(count, rock_remaining(index))
 	var minerals := {"Fe": 0, "Cu": 0, "Si": 0}
 	for j in range(yield_amount):
@@ -351,13 +379,11 @@ func choose_mining_site() -> bool:
 	if miner_rock >= 0 and rock_remaining(miner_rock) > 0 and miner_worksite.distance_to(player) <= COMMS_RANGE:
 		return true
 	miner_selection_round += 1
-	miner_rock = OreField.nearest_viable_rock(
-		STOCKPILE, player, COMMS_RANGE, asteroid_mined, miner_selection_round
-	)
+	miner_rock = nearest_mining_rock(miner_selection_round)
 	if miner_rock < 0:
 		miner_worksite = Vector2.ZERO
 		return false
-	miner_worksite = OreField.near_surface(miner_rock, STOCKPILE)
+	miner_worksite = mining_surface(miner_rock)
 	return true
 
 func rock_visual_units(index: int) -> float:
@@ -390,6 +416,7 @@ func begin(designation: String) -> bool:
 func set_phase(next: Phase) -> void:
 	phase = next
 	phase_time = 0.0
+	practice_time = 0.0
 	if phase >= Phase.SENSORS and chart.is_empty():
 		chart_position()
 
@@ -401,7 +428,7 @@ func tick(delta: float, turn: float, thrust: float) -> void:
 			if phase_time >= 3.0:
 				set_phase(Phase.SENSORS)
 		Phase.SENSORS:
-			if zoomed_in and zoomed_out:
+			if zoomed_in and zoomed_out and finish_practice(delta):
 				set_phase(Phase.FLIGHT)
 		Phase.COMMS:
 			if phase_time >= 2.4:
@@ -409,7 +436,7 @@ func tick(delta: float, turn: float, thrust: float) -> void:
 	if phase >= Phase.FLIGHT:
 		fly(delta, turn, thrust)
 		tick_work(delta)
-	if phase == Phase.FLIGHT and turned and thrust_used:
+	if phase == Phase.FLIGHT and turned and thrust_used and finish_practice(delta):
 		set_phase(Phase.WAYFINDING)
 	if phase == Phase.HAULING:
 		tick_miner(delta)
@@ -417,6 +444,10 @@ func tick(delta: float, turn: float, thrust: float) -> void:
 			tick_salvage_workers(delta)
 			tick_refinery_recovery(delta)
 			industry.tick(self, delta)
+
+func finish_practice(delta: float) -> bool:
+	practice_time += delta
+	return practice_time >= TUTORIAL_PRACTICE_TIME
 
 func fly(delta: float, turn: float, thrust: float) -> void:
 	if turn != 0.0 or thrust != 0.0:
@@ -507,7 +538,7 @@ func is_visible(contact: String) -> bool:
 	if contact in Industry.CONTACTS:
 		return industry.visible(contact)
 	if contact in PRIMARY:
-		return true
+		return contact != "ore" or field_extracted < FIELD_RESERVE
 	if contact == "stockpile":
 		return phase >= Phase.ORDERS
 	if salvage_index(contact) >= 0:
@@ -644,7 +675,7 @@ func execute(contact: String, action: String) -> void:
 	if command_for(contact) != action:
 		return
 	if contact in Industry.CONTACTS:
-		industry.execute(self, action)
+		industry.execute(self, contact, action)
 		return
 	match action:
 		"Approach and scan":
@@ -976,16 +1007,14 @@ func tick_salvage_workers(delta: float) -> void:
 			elif String(worker["task"]) == "ore":
 				var rock: int = worker["rock"]
 				if rock < 0 or rock_remaining(rock) <= 0 or Vector2(worker["worksite"]).distance_to(player) > COMMS_RANGE:
-					var next_rock := OreField.nearest_viable_rock(
-						STOCKPILE, player, COMMS_RANGE, asteroid_mined, int(worker["assignments"])
-					)
+					var next_rock := nearest_mining_rock(int(worker["assignments"]))
 					if next_rock < 0:
 						if not assign_worker_task(worker, 42 + i):
 							worker["velocity"] = Vector2.ZERO
 							continue
 					else:
 						worker["rock"] = next_rock
-						worker["worksite"] = OreField.near_surface(next_rock, STOCKPILE)
+						worker["worksite"] = mining_surface(next_rock)
 						worker["time"] = 0.0
 		var task: String = worker["task"]
 		var target := STOCKPILE
@@ -1049,8 +1078,8 @@ func tick_salvage_workers(delta: float) -> void:
 func begin_refinery_recovery() -> bool:
 	if refinery_phase != RefineryPhase.EXPOSED:
 		return false
-	refinery_phase = RefineryPhase.DISCONNECTING
-	report("Recovery queued · Salvagers will finish unloading and assemble at the bay")
+	refinery_phase = RefineryPhase.SITE
+	report("Choose an installation site before dispatching the tow crew")
 	return true
 
 func refinery_placement_error(point: Vector2) -> String:
@@ -1060,11 +1089,11 @@ func refinery_placement_error(point: Vector2) -> String:
 		return "Choose open space above the hull"
 	if not is_charted(point):
 		return "Survey the site with HAL first"
-	if point.distance_to(Industry.REACTOR_STAGING) > 560.0:
+	if point.distance_to(Industry.REACTOR_STAGING) > 800.0:
 		return "Keep the refinery near the Asterion"
 	if Geometry2D.get_closest_point_to_segment(point, Industry.REACTOR_BAY, Industry.REACTOR_STAGING).distance_to(point) < 174.0:
 		return "Keep the adjacent service corridor clear"
-	if point.distance_to(REFINERY_STAGING) < REFINERY_CLEARANCE:
+	if point.distance_to(REFINERY_STAGING) < 28.0:
 		return "Clear the recovery staging area"
 	if not refinery_in_range(REFINERY_STAGING) or not refinery_in_range(point):
 		return "Keep the staging area and site within HAL’s link"
@@ -1083,14 +1112,14 @@ func refinery_placement_error(point: Vector2) -> String:
 	return ""
 
 func place_refinery(point: Vector2) -> bool:
-	if refinery_phase != RefineryPhase.STAGED:
+	if refinery_phase != RefineryPhase.SITE:
 		return false
 	var error := refinery_placement_error(point)
 	if not error.is_empty():
 		report(error)
 		return false
 	refinery_destination = point
-	refinery_phase = RefineryPhase.HAULING
+	refinery_phase = RefineryPhase.DISCONNECTING
 	report("Site confirmed · Salvagers towing the refinery")
 	return true
 
@@ -1151,21 +1180,22 @@ func tick_refinery_disconnect(delta: float) -> void:
 		report("Restraints released · Towing the assembly out of the hull")
 
 func tick_refinery_tow(delta: float) -> void:
-	refinery_link_paused = not refinery_in_range(refinery_position) or not refinery_in_range(refinery_destination)
+	var target := REFINERY_STAGING if refinery_phase == RefineryPhase.EXTRACTING else refinery_destination
+	refinery_link_paused = not refinery_in_range(refinery_position) or not refinery_in_range(target)
 	if refinery_link_paused:
 		return
 	var previous := refinery_position
-	refinery_position = refinery_position.move_toward(refinery_destination, REFINERY_TOW_SPEED * delta)
+	refinery_position = refinery_position.move_toward(target, REFINERY_TOW_SPEED * delta)
 	for index in refinery_crew:
 		var worker := salvage_workers[index]
 		worker["position"] = refinery_position + REFINERY_CREW_OFFSETS[index]
 		worker["heading"] = (refinery_position - previous).angle()
 		worker["velocity"] = Vector2.ZERO
-	if refinery_position != refinery_destination:
+	if refinery_position != target:
 		return
 	if refinery_phase == RefineryPhase.EXTRACTING:
-		refinery_phase = RefineryPhase.STAGED
-		report("Refinery clear of the hull · Choose an installation site")
+		refinery_phase = RefineryPhase.HAULING
+		report("Refinery clear of the hull · Continuing to the chosen site")
 	else:
 		refinery_phase = RefineryPhase.ANCHORING
 		report("Refinery on site · Anchoring assembly")

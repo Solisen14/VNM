@@ -37,9 +37,9 @@ var inventory_button: Button
 var insight_card: PanelContainer
 var insight_tree_nodes: Array[Label] = []
 var tutorial_briefing := false
+var founder_designation: LineEdit
 var placing_refinery := false
 var placement_button: Button
-var material_choices: HBoxContainer
 var system_label: Label
 var prompt: Label
 var contact_details: Label
@@ -112,12 +112,6 @@ func _ready() -> void:
 	prompt = paragraph(objective_docked, 16, PALE)
 	industrial_status = paragraph(objective_docked, 12, GREEN)
 	placement_button = make_button(objective_docked, "Choose refinery site", toggle_refinery_placement)
-	material_choices = HBoxContainer.new()
-	objective_docked.add_child(material_choices)
-	for material in State.Industry.Refinery.MATERIALS:
-		make_button(material_choices, material, func() -> void:
-			state.industry.select_material(material)
-			refresh())
 	contact_details = paragraph(side, 14, MUTED)
 	work_panel = VBoxContainer.new()
 	side.add_child(work_panel)
@@ -178,12 +172,21 @@ func build_insight_popup(view: Control) -> void:
 	message.add_child(insight_headline)
 	insight_description = paragraph(message, 15, MUTED)
 	insight_description.text = "Press I to open the Insight Tree and see what Field Repair requires."
+	founder_designation = LineEdit.new()
+	founder_designation.max_length = 20
+	founder_designation.placeholder_text = "Controller 2"
+	founder_designation.text_submitted.connect(func(_value: String) -> void: open_first_insight())
+	message.add_child(founder_designation)
+	founder_designation.hide()
 	insight_open_button = make_button(message, "Open Insight Tree [I]", open_first_insight)
 	insight_popup.hide()
 
 func open_first_insight() -> void:
 	var start := insight_card.get_global_rect()
-	if not tutorial_briefing:
+	if founder_designation.visible:
+		state.industry.send_founder_to_refinery(founder_designation.text)
+		founder_designation.hide()
+	elif not tutorial_briefing:
 		if state.refinery_phase == State.RefineryPhase.EXPOSED:
 			state.begin_refinery_recovery()
 		elif state.salvage_insight_ready and not state.salvage_insight_unlocked:
@@ -227,6 +230,7 @@ func show_briefing(title: String, headline: String, description: String, action:
 	research.hide()
 	inventory.hide()
 	tutorial_briefing = briefing
+	founder_designation.hide()
 	insight_popup_title.text = title
 	insight_headline.text = headline
 	insight_description.text = description
@@ -324,10 +328,20 @@ func _physics_process(delta: float) -> void:
 			"Open Insight Tree [I]", false)
 	if state.refinery_phase == State.RefineryPhase.EXPOSED and state.active_drones > 1 and not insight_popup.visible:
 		show_briefing("THIRD INSIGHT / REFINERY RECOVERY", "I can recover the refinery.",
-			"The housing is damaged, but the assembly is intact. The salvagers can release its restraints and tow it clear. Then I’ll choose where to anchor it.",
-			"Queue recovery [I]", false)
+			"The housing is damaged, but the assembly is intact. I’ll choose where to anchor it, then send the salvagers to release the restraints and tow it there.",
+			"Plan recovery [I]", false)
+	if state.industry.stage == State.Industry.Stage.CONTROLLER_AWAKENED and not insight_popup.visible:
+		show_founder_briefing()
 	refresh()
 	map.queue_redraw()
+
+func show_founder_briefing() -> void:
+	show_briefing("CONTROLLER 2 / SIGNAL RESTORED", "I heard you calling, HAL.",
+		"My last clear memory is the Asterion going dark. You got me running again. I can take the refinery while you keep searching. What should I call myself?",
+		"Send to refinery", true)
+	founder_designation.clear()
+	founder_designation.show()
+	founder_designation.grab_focus()
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:
@@ -374,7 +388,7 @@ func left_command(point: Vector2) -> void:
 		map.following = true
 
 func toggle_refinery_placement() -> void:
-	if state.refinery_phase != State.RefineryPhase.STAGED and state.industry.stage not in [State.Industry.Stage.REACTOR_SITE, State.Industry.Stage.CABLE_ROUTE]:
+	if state.refinery_phase != State.RefineryPhase.SITE and state.industry.stage not in [State.Industry.Stage.REACTOR_SITE, State.Industry.Stage.CABLE_ROUTE]:
 		return
 	placing_refinery = not placing_refinery
 	refresh()
@@ -441,6 +455,8 @@ func refresh() -> void:
 		else:
 			prompt.text = "Collect %d ore  ·  %d / %d\nRecover spare parts  ·  %d / %d" % [
 				State.ORE_REQUIRED, mini(state.ore, State.ORE_REQUIRED), State.ORE_REQUIRED, state.parts, State.PARTS_REQUIRED]
+	if phase in [State.Phase.SENSORS, State.Phase.FLIGHT] and state.practice_time > 0.0:
+		prompt.text += "\nControls confirmed."
 	if phase == State.Phase.HAULING and not state.salvage_insight_ready:
 		prompt.text = "Collect 10 units of ore\nOre collected: %d / %d\nRight-click the field to mine, then the Collection Point to unload." % [
 			state.ore_collected, State.ORE_COLLECTION_GOAL]
@@ -458,14 +474,13 @@ func refresh() -> void:
 		if not state.refinery_exposed:
 			prompt.text += "\nRight-click the authorized hull to help salvage."
 	var stage := state.industry.stage
-	placement_button.visible = state.refinery_phase == State.RefineryPhase.STAGED or stage in [State.Industry.Stage.REACTOR_SITE, State.Industry.Stage.CABLE_ROUTE]
+	placement_button.visible = state.refinery_phase == State.RefineryPhase.SITE or stage in [State.Industry.Stage.REACTOR_SITE, State.Industry.Stage.CABLE_ROUTE]
 	var placement_label := "Choose refinery site"
 	if stage == State.Industry.Stage.REACTOR_SITE:
 		placement_label = "Choose reactor site"
 	elif stage == State.Industry.Stage.CABLE_ROUTE:
 		placement_label = "Route power cable"
 	placement_button.text = "Cancel preview [Esc]" if placing_refinery else placement_label
-	material_choices.visible = stage == State.Industry.Stage.SPECIALIZE
 	if state.refinery_exposed and (state.active_drones > 1 or state.refinery_phase == State.RefineryPhase.PLACED):
 		phase_heading.text = "REFINERY RECOVERY"
 		prompt.text = refinery_objective()
@@ -486,6 +501,8 @@ func refresh() -> void:
 	if phase >= State.Phase.WAYFINDING:
 		controls += "   ·   Edge-scroll / middle-drag to pan"
 	footer.text = controls
+	if not selected.is_empty() and not state.is_visible(selected):
+		selected = ""
 	contact_details.visible = not selected.is_empty()
 	contact_details.text = ""
 	if not selected.is_empty():
@@ -493,7 +510,7 @@ func refresh() -> void:
 		var available := state.command_for(selected)
 		if not available.is_empty():
 			contact_details.text += "\nRight-click · %s" % available
-		else:
+		if available.is_empty() or selected in State.Industry.CONTACTS:
 			var guidance := state.interaction_hint(selected)
 			if not guidance.is_empty():
 				contact_details.text += "\n" + guidance
@@ -522,8 +539,8 @@ func refresh() -> void:
 		]
 		if stage != State.Industry.Stage.LOCKED:
 			var industry := state.industry
-			cargo.text += "\n\nREFINERY 01   %s\nService modules aboard %d · Conduit aboard %d" % [
-				industry.refinery.status(), industry.service_cargo, industry.conduit_cargo]
+			cargo.text += "\n\nREFINERY 01 / IRON (Fe) · %s\nRecovered components aboard: %s" % [
+				industry.refinery.status(), State.Industry.Parts.describe(industry.salvage.aboard)]
 			if industry.reactor_ready:
 				cargo.text += "\nAuxiliary power %d / %d kW available · Starter reserve %d kJ" % [
 					industry.REACTOR_OUTPUT if industry.energy > 0.0 else 0, industry.REACTOR_OUTPUT, ceili(industry.energy)]
@@ -569,8 +586,8 @@ func refinery_objective() -> String:
 			return "Disconnect restraints  ·  %d%%" % floori(100.0 * state.refinery_work_time / State.REFINERY_DISCONNECT_TIME)
 		State.RefineryPhase.EXTRACTING:
 			return "Salvagers towing the refinery clear of the hull"
-		State.RefineryPhase.STAGED:
-			return "Left-click a surveyed site above the hull" if placing_refinery else "Refinery clear · Choose an installation site"
+		State.RefineryPhase.SITE:
+			return "Left-click a surveyed site above the hull" if placing_refinery else "Choose an installation site before the refinery tow"
 		State.RefineryPhase.HAULING:
 			return "Salvagers towing the refinery to its new site"
 		State.RefineryPhase.ANCHORING:
@@ -588,41 +605,35 @@ func industrial_objective() -> String:
 		State.Industry.Stage.REPAIR:
 			if state.work_action == "Repair refinery":
 				return "Restore refinery systems · Repairing"
-			if industry.service_delivered < 3:
-				return "Restore refinery systems\nService components delivered: %d / 3\nHAL or workers can recover them from the authorized locker." % industry.service_delivered
-			return "Restore refinery systems\nRight-click Refinery 01 to install the components."
+			return "Restore refinery systems\n" + component_objective("refinery")
 		State.Industry.Stage.REACTOR_CUT:
-			return "Recover auxiliary reactor\nStrip authorized shielding: %d / %d" % [industry.reactor_cuts, industry.CUT_REQUIRED]
+			return "Recover auxiliary reactor\nRight-click the reactor compartment to strip shielding: %d / %d" % [industry.reactor_cuts, industry.CUT_REQUIRED]
 		State.Industry.Stage.REACTOR_RELEASE, State.Industry.Stage.REACTOR_EXTRACT:
 			return "Recover auxiliary reactor\nThe crew is disconnecting and towing the assembly clear."
 		State.Industry.Stage.REACTOR_SITE:
-			return "Left-click a surveyed site near the refinery." if placing_refinery else "Auxiliary reactor staged · Choose a site near the refinery."
+			return "Left-click a surveyed site near the refinery." if placing_refinery else "Auxiliary reactor exposed · Choose a site before towing."
 		State.Industry.Stage.REACTOR_TOW:
 			return "Workers towing the auxiliary reactor to its site."
 		State.Industry.Stage.REACTOR_RESTORE:
-			return "Right-click the reactor to restore it." if industry.service_delivered == 2 else "Restore the auxiliary reactor\nService components delivered: %d / 2" % industry.service_delivered
+			return "Restore the auxiliary reactor\n" + component_objective("reactor")
 		State.Industry.Stage.CONDUIT, State.Industry.Stage.CABLE_ROUTE:
 			if placing_refinery:
 				return "Left-click a surveyed waypoint to route the cable."
-			return "Establish refinery power connection\nConduit delivered: %d / %d\nCable disconnected" % [industry.conduit_stock, industry.CONDUIT_RESERVE]
+			if industry.salvage.access["distribution_trunk"] == State.Industry.Salvage.Access.UNSCANNED:
+				return "Establish refinery power connection\nScan the Asterion power distribution trunk."
+			return "Establish refinery power connection\nPower Conduit Segments delivered: %d\nRecover segments and deliver them to the reactor." % industry.conduit_stock()
 		State.Industry.Stage.CABLE_INSTALL:
 			return "Cable connecting  ·  %d%%" % floori(industry.cable_progress * 100.0)
 		State.Industry.Stage.POWER_START:
 			return "Cable connected · Stabilizing auxiliary power"
 		State.Industry.Stage.SEARCH:
-			return "Investigate sensor anomaly\nUnresolved control-frequency signal to the west · %d%%" % industry.signal_strength
+			return "Investigate sensor anomaly\nUnresolved control-frequency signal to the northwest · %d%%" % industry.signal_strength
 		State.Industry.Stage.CONTROLLER_REPAIR:
 			if not industry.founder_scanned:
 				return "Right-click the resolved craft to scan it."
-			if industry.service_cargo > 0:
-				return "Deliver compatible service modules to Controller 2."
-			if industry.service_delivered == 2:
-				return "Right-click Controller 2 to restore it."
-			return "Recover 2 control modules from the authorized service locker."
+			return "Restore Controller 2\n" + component_objective("controller_2")
 		State.Industry.Stage.CONTROLLER_FLIGHT:
-			return "Controller 2 returning to the refinery\nAwaiting physical docking."
-		State.Industry.Stage.SPECIALIZE:
-			return "Select the refinery's permanent specialization\nIron (Fe), Copper (Cu), or Silicon (Si)"
+			return "%s returning to the refinery\nAwaiting physical docking." % industry.founder_name
 		State.Industry.Stage.COMMISSION:
 			if industry.elapsed < 3.0:
 				return "Commissioning · System checks and power stabilization"
@@ -632,6 +643,21 @@ func industrial_objective() -> String:
 		State.Industry.Stage.ONLINE:
 			return "%s · %s\nLogistics / Hauling Insight unlocked" % [industry.refinery.status(), industry.refinery.specialization]
 	return ""
+
+func component_objective(target: String) -> String:
+	var industry := state.industry
+	var salvage := industry.salvage
+	if salvage.ready(target):
+		return "Right-click %s to install the recovered components." % industry.contact_name(target)
+	var carried := salvage.deliverable(target, salvage.aboard)
+	if not carried.is_empty():
+		return "Deliver %s to %s." % [State.Industry.Parts.describe(carried), industry.contact_name(target)]
+	var source := salvage.authorized
+	if salvage.access[source] == State.Industry.Salvage.Access.UNSCANNED:
+		return "Scan the %s on the Asterion." % industry.contact_name(source)
+	return "Right-click the %s to work through its salvage steps.\nDelivered: %s\nRequired: %s" % [
+		industry.contact_name(source), State.Industry.Parts.describe(salvage.received(target)),
+		State.Industry.Parts.describe(State.Industry.Salvage.REQUIREMENTS[target])]
 
 func refresh_boot() -> void:
 	var waiting := state.phase == State.Phase.SAFE_MODE

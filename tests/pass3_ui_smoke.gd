@@ -57,10 +57,10 @@ func verify_insight() -> void:
 	game._physics_process(0.01)
 	assert(game.insight_popup.visible and game.insight_headline.text.contains("recover the refinery"))
 	game._unhandled_key_input(insight_key)
-	assert(game.state.refinery_phase == State.RefineryPhase.DISCONNECTING)
+	assert(game.state.refinery_phase == State.RefineryPhase.SITE)
 	game._unhandled_key_input(escape)
-	game.state.refinery_phase = State.RefineryPhase.STAGED
-	game.state.refinery_position = State.REFINERY_STAGING
+	game.state.refinery_phase = State.RefineryPhase.SITE
+	assert(game.state.refinery_position == State.REFINERY_BAY)
 	game.refresh()
 	assert(game.placement_button.visible)
 	game.placement_button.pressed.emit()
@@ -71,12 +71,12 @@ func verify_insight() -> void:
 	game.map.queue_redraw()
 	await process_frame
 	game.left_command(State.REFINERY_BAY)
-	assert(game.placing_refinery and game.state.refinery_phase == State.RefineryPhase.STAGED)
+	assert(game.placing_refinery and game.state.refinery_phase == State.RefineryPhase.SITE)
 	game._unhandled_key_input(escape)
 	assert(not game.placing_refinery)
 	game.placement_button.pressed.emit()
 	game.left_command(site)
-	assert(not game.placing_refinery and game.state.refinery_phase == State.RefineryPhase.HAULING)
+	assert(not game.placing_refinery and game.state.refinery_phase == State.RefineryPhase.DISCONNECTING)
 	assert(not game.state.has_destination, "Placement also issued a flight waypoint")
 	var original := Vector2(100, 100)
 	game.map.camera = original
@@ -95,11 +95,17 @@ func verify_insight() -> void:
 	game.map.queue_redraw()
 	await process_frame
 	assert(not game.state.is_visible("controller_2"))
-	game.state.industry.stage = State.Industry.Stage.SPECIALIZE
+	game.state.field_extracted = State.FIELD_RESERVE
+	assert(not game.state.is_visible("ore") and game.state.command_for("ore").is_empty())
+	game.state.industry.stage = State.Industry.Stage.CONTROLLER_AWAKENED
+	game._physics_process(0.01)
+	assert(game.founder_designation.visible and game.insight_headline.text.contains("HAL"))
+	game.founder_designation.text = "Ada"
+	game.insight_open_button.pressed.emit()
+	assert(not game.founder_designation.visible and game.state.industry.founder_name == "Ada")
+	game.state.industry.stage = State.Industry.Stage.COMMISSION
 	game.refresh()
-	assert(game.material_choices.visible and game.material_choices.get_child_count() == 3)
-	game.material_choices.get_child(1).pressed.emit()
-	assert(game.state.industry.refinery.specialization == "Cu" and not game.material_choices.visible)
+	assert(game.state.industry.refinery.specialization == "Fe" and game.prompt.text.contains("Commissioning"))
 	game.restart()
 	assert(not game.research.visible and not game.inventory.visible and not game.active_hud.visible,
 		"Restart left a gameplay overlay open")

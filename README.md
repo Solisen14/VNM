@@ -58,17 +58,17 @@ This is **Pass 1**, not full flocking. Neighbour separation/cohesion, site-speci
 
 ## Refinery recovery and placement
 
-After the refinery is exposed, press **I** on the third Insight to queue recovery. Restored salvagers finish their bulk deliveries, disconnect the assembly and tow it out of the Asterion. When it is staged, survey open space above the hull with HAL. Select **Choose refinery site**, then left-click a valid preview to confirm. Press **Esc** to leave placement mode and fly to another survey site.
+After the refinery is exposed, press **I** on the third Insight and survey open space above the hull with HAL. Select **Choose refinery site**, then left-click a valid preview to dispatch the crew. Restored salvagers finish their bulk deliveries, disconnect the assembly, and tow it out of the Asterion to the selected site. Press **Esc** to leave placement mode and fly to another survey site.
 
 Keep HAL in communications range while the crew tows and anchors the assembly. Placement starts the **Restore refinery systems** objective.
 
 ## Restore industrial operations
 
-Recover three service components from the authorized locker or let a worker deliver them. Right-click the refinery to install them. The recovered auxiliary fusion reactor needs its compartment stripped, the intact assembly towed and placed near the refinery, and two service components installed.
+Scan the **Ore sorting assembly** to identify its Structural Frame, Control Module, and Power Module. HAL cuts its access plating, disconnects its components, and delivers them to the refinery. Right-click the refinery to install them. Strip the auxiliary reactor’s shielding with HAL, then choose its destination before dispatching the tow. Restore the reactor with a Drive Assembly and Power Module salvaged from its **Reactor coolant pump**.
 
-When enough conduit has reached the reactor, use **Route power cable** and choose a surveyed waypoint between the structures. Workers install the route using the reserved conduit. Follow the control-frequency anomaly west to chart the rich deposit and find Controller 2. Scan the craft, recover and deliver two control modules from the service locker, then restore it.
+Scan the **Power distribution trunk** and deliver its recovered Power Conduit Segments to the reactor. Use **Route power cable** to choose a surveyed waypoint and have a worker install the reserved segments. Follow the control-frequency anomaly northwest. The newly surveyed ore field has 624 units and workers start mining it on their next available trip. Empty ore fields lose their contact marker. Hover over the **Collection Point** to see raw totals and Fe, Cu, and Si on hand. Scan the craft, then recover a Control Module and Drive Assembly from the Asterion’s **Docking avionics rack** and bring them back for the repair.
 
-Controller 2 autonomously flies to and docks at the refinery. Choose **Fe**, **Cu**, or **Si** once to specialize the refinery. After commissioning it is **Online / Idle**, and the **Logistics / Hauling** Insight unlocks. The auxiliary reactor has a finite starter reserve. Storage construction, bulk material hauling and refining throughput follow in the next chapter.
+After restoring Controller 2, read its transmission and optionally enter a new designation before sending it to dock at Refinery 01. The refinery is dedicated to **Iron (Fe)** and commissions automatically after docking. At **Online / Idle**, the **Logistics / Hauling** Insight unlocks. The auxiliary reactor has a finite starter reserve. Storage construction, bulk material hauling and refining throughput follow in the next chapter.
 
 ## Earlier Dock 03 mission
 
