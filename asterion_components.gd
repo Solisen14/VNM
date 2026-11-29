@@ -23,7 +23,6 @@ var authorized := ""
 var stock := {}
 var access := {}
 var aboard := {}
-var worker := {}
 var delivered := {}
 var installed := {}
 var reserved_cable := {}

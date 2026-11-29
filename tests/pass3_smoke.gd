@@ -10,8 +10,12 @@ func _initialize() -> void:
 	wait_until(game, func() -> bool: return game.phase == State.Phase.SENSORS)
 	game.mark_zoom(1.0, 0.8)
 	game.mark_zoom(0.8, 1.0)
+	game.tick(0.1, 0.0, 0.0)
+	assert(game.phase == State.Phase.SENSORS, "Zoom briefing cut away immediately")
+	wait_until(game, func() -> bool: return game.phase == State.Phase.FLIGHT)
 	game.tick(0.1, 1.0, 1.0)
-	assert(game.phase == State.Phase.WAYFINDING)
+	assert(game.phase == State.Phase.FLIGHT, "Flight briefing cut away immediately")
+	wait_until(game, func() -> bool: return game.phase == State.Phase.WAYFINDING)
 	game.plot_move(Vector2(120, 80))
 	wait_until(game, func() -> bool: return game.phase == State.Phase.CONTACTS)
 	for contact in State.PRIMARY:
@@ -111,27 +115,22 @@ func verify_refinery_recovery(game: State) -> void:
 	assert(not game.begin_refinery_recovery(), "Recovery queued twice")
 	var hull_stock := game.hull_stock
 	var charted_before := game.chart.size()
-	for frame in range(3000):
+	for frame in range(300):
 		game.tick(1.0 / 30.0, 0.0, 0.0)
-		if game.refinery_phase == State.RefineryPhase.EXTRACTING:
-			break
-	assert(game.refinery_phase == State.RefineryPhase.EXTRACTING, "Crew never reached and disconnected the refinery")
-	assert(game.refinery_position == State.REFINERY_BAY and not game.refinery_crew.is_empty())
-	game.tick(1.0, 0.0, 0.0)
-	assert(game.refinery_position.distance_to(State.REFINERY_BAY) > 0.0
-		and game.refinery_position != State.REFINERY_STAGING, "Refinery extraction skipped visible travel")
-	for frame in range(1000):
-		game.tick(1.0 / 30.0, 0.0, 0.0)
-		if game.refinery_phase == State.RefineryPhase.STAGED:
-			break
-	assert(game.refinery_phase == State.RefineryPhase.STAGED)
-	assert(game.refinery_position == State.REFINERY_STAGING and game.chart.size() == charted_before)
+	assert(game.refinery_phase == State.RefineryPhase.SITE and game.refinery_position == State.REFINERY_BAY)
+	assert(game.refinery_crew.is_empty() and game.chart.size() == charted_before, "Crew dispatched before site selection")
 	assert(not game.place_refinery(State.REFINERY_BAY), "Accepted a site in the hull")
 	var site := State.REFINERY_STAGING + Vector2(230, -135)
 	assert(not game.place_refinery(site), "Accepted an unsurveyed site")
 	game.player = site + Vector2(50, 15)
 	game.chart_position()
 	assert(game.place_refinery(site), game.refinery_placement_error(site))
+	assert(game.refinery_phase == State.RefineryPhase.DISCONNECTING and game.refinery_position == State.REFINERY_BAY)
+	wait_until(game, func() -> bool: return game.refinery_phase == State.RefineryPhase.EXTRACTING)
+	assert(game.refinery_position == State.REFINERY_BAY and not game.refinery_crew.is_empty())
+	game.tick(1.0, 0.0, 0.0)
+	assert(game.refinery_position.distance_to(State.REFINERY_BAY) > 0.0
+		and game.refinery_position != State.REFINERY_STAGING, "Refinery extraction skipped visible travel")
 	var position := game.refinery_position
 	game.player = State.WORLD.position + Vector2.ONE
 	game.tick(1.0, 0.0, 0.0)
@@ -163,18 +162,23 @@ func verify_commissioning(game: State) -> void:
 	assert(game.has_destination, "Ore sorter scan did not plot a physical approach")
 	wait_until(game, func() -> bool: return industry.salvage.access["ore_sorter"] >= Industry.Salvage.Access.COVERED)
 	assert(game.notice.contains("Control Module"), "Scan did not identify named hardware")
-	wait_until(game, func() -> bool: return not industry.salvage.worker.is_empty())
-	assert(industry.salvage.worker.has(Industry.Parts.CONTROL) and industry.salvage.stock["ore_sorter"].is_empty())
-	assert(game.command_for("refinery").is_empty(), "Repair opened while worker cargo was still in flight")
-	wait_until(game, func() -> bool: return industry.salvage.ready("refinery"))
+	for frame in range(900):
+		game.tick(1.0 / 30.0, 0.0, 0.0)
+	assert(industry.salvage.access["ore_sorter"] == Industry.Salvage.Access.COVERED, "Workers opened HAL's salvage site")
+	recover_components(game, "ore_sorter", "refinery", false)
 	use_contact(game, "refinery", "Repair refinery")
 	assert(industry.salvage.installed["refinery"] == Industry.Salvage.REQUIREMENTS["refinery"])
 	assert(not industry.salvage.repair("refinery"))
 	assert(game.notice.contains("Installed") and game.notice.contains("Control Module"))
 	assert(industry.refinery.status() == "RESTORED / UNPOWERED" and not industry.refinery.can_operate())
 	assert(game.command_for("wreck").is_empty(), "Recovery reopened the old hull sector")
-	wait_until(game, func() -> bool: return industry.stage == Industry.Stage.REACTOR_SITE)
-	assert(industry.reactor_position == Industry.REACTOR_STAGING and industry.reactor_hull_stock == Industry.CUT_REQUIRED)
+	for frame in range(300):
+		game.tick(1.0 / 30.0, 0.0, 0.0)
+	assert(industry.reactor_cuts == 0, "Workers stripped shielding before HAL explored")
+	while industry.stage == Industry.Stage.REACTOR_CUT:
+		use_contact(game, "reactor_bay", "Strip reactor shielding")
+	assert(industry.stage == Industry.Stage.REACTOR_SITE and industry.crew < 0)
+	assert(industry.reactor_position == Industry.REACTOR_BAY and industry.reactor_hull_stock == Industry.CUT_REQUIRED)
 	assert(not industry.place_reactor(game, industry.refinery.position).is_empty(), "Allowed overlapping reactor site")
 	var reactor_site := Industry.REACTOR_STAGING + Vector2(140, -135)
 	game.plot_move(reactor_site)
@@ -182,15 +186,16 @@ func verify_commissioning(game: State) -> void:
 	assert(industry.place_reactor(game, reactor_site).is_empty(), industry.reactor_site_error(game, reactor_site))
 	assert(industry.reactor_position != reactor_site, "Reactor was teleported")
 	wait_until(game, func() -> bool: return industry.stage == Industry.Stage.REACTOR_RESTORE)
-	use_contact(game, "coolant_pump", "Scan salvage machinery")
-	wait_until(game, func() -> bool: return industry.salvage.ready("reactor"))
+	recover_components(game, "coolant_pump", "reactor")
 	assert(industry.reactor_position == reactor_site and not industry.reactor_ready)
 	use_contact(game, "reactor", "Restore auxiliary reactor")
 	assert(industry.salvage.installed["reactor"] == Industry.Salvage.REQUIREMENTS["reactor"] and industry.reactor_ready)
 	var waypoint := reactor_site.lerp(industry.refinery.position, 0.5) + Vector2(0, -54)
 	assert(not industry.install_cable(game, waypoint).is_empty(), "Cable was free")
-	use_contact(game, "distribution_trunk", "Scan salvage machinery")
-	wait_until(game, func() -> bool: return industry.conduit_stock() >= industry.route_cost(waypoint))
+	recover_components(game, "distribution_trunk", "reactor")
+	while industry.conduit_stock() < industry.route_cost(waypoint):
+		use_contact(game, "distribution_trunk", "Recover components")
+		use_contact(game, "reactor", "Deliver components")
 	assert(industry.install_cable(game, waypoint).is_empty(), industry.cable_error(game, waypoint))
 	assert(not industry.refinery.powered and industry.conduit_installed() == 0)
 	assert_component_conservation(industry)
@@ -204,12 +209,19 @@ func verify_commissioning(game: State) -> void:
 		game.tick(1.0 / 30.0, 0.0, 0.0)
 	assert(game.chart.size() == chart_cells and not game.is_visible("controller_2"), "Workers resolved the anomaly")
 	game.plot_move(Industry.RICH_FIELD)
-	wait_until(game, func() -> bool: return game.is_visible("controller_2") and game.is_visible("rich_ore"))
+	wait_until(game, func() -> bool: return game.is_visible("rich_ore"))
+	game.plot_move(Industry.SEARCH_CENTER)
+	wait_until(game, func() -> bool: return game.is_visible("controller_2"))
 	game.plot_move(game.player)
 	wait_until(game, func() -> bool: return not game.has_destination)
+	var rich_before := industry.rich_total
 	use_contact(game, "rich_ore", "Extract rich ore")
-	assert(industry.rich_total > 0 and game.ore == industry.rich_total and game.ore == game.cargo_fe + game.cargo_cu + game.cargo_si)
+	assert(game.ore > 0 and industry.rich_total >= rich_before + game.ore and game.ore == game.cargo_fe + game.cargo_cu + game.cargo_si)
+	var collected_before := game.ore_collected
+	var manual_load := game.ore
 	use_contact(game, "stockpile", "Unload raw ore")
+	wait_until(game, func() -> bool: return game.ore_collected > collected_before + manual_load)
+	assert(industry.rich_total > rich_before + manual_load, "Workers did not mine in the rich field")
 	use_contact(game, "controller_2", "Scan Controller 2")
 	use_contact(game, "docking_avionics", "Scan salvage machinery")
 	use_contact(game, "docking_avionics", "Cut salvage access plating")
@@ -222,6 +234,8 @@ func verify_commissioning(game: State) -> void:
 	assert(industry.salvage.aboard.is_empty() and game.controller_load() == 0)
 	use_contact(game, "controller_2", "Restore Controller 2")
 	assert(industry.salvage.installed["controller_2"] == Industry.Salvage.REQUIREMENTS["controller_2"] and industry.refinery.controller_id == 0)
+	assert(industry.stage == Industry.Stage.CONTROLLER_AWAKENED and industry.founder_position == Industry.FOUNDER_SITE)
+	assert(industry.send_founder_to_refinery("  Ada  ") and industry.contact_name("controller_2") == "Ada")
 	wait_until(game, func() -> bool: return industry.stage == Industry.Stage.COMMISSION)
 	assert(industry.founder_position == industry.dock_port() and industry.refinery.controller_id == 2)
 	assert(industry.refinery.accepts_material("Fe") and not industry.refinery.accepts_material("Cu"))
@@ -243,6 +257,14 @@ func verify_commissioning(game: State) -> void:
 	game.tick(1.0, 0.0, 0.0)
 	assert(industry.energy == 0.0 and not industry.refinery.can_operate())
 	assert_component_conservation(industry)
+
+func recover_components(game: State, source: String, destination: String, scan := true) -> void:
+	if scan:
+		use_contact(game, source, "Scan salvage machinery")
+	use_contact(game, source, "Cut salvage access plating")
+	use_contact(game, source, "Disconnect components")
+	use_contact(game, source, "Recover components")
+	use_contact(game, destination, "Deliver components")
 
 func verify_component_routing() -> void:
 	var salvage := Industry.Salvage.new()
@@ -267,7 +289,7 @@ func assert_component_conservation(industry: Industry) -> void:
 			expected += int(source["stock"].get(id, 0))
 		var accounted := 0
 		var inventories: Array = salvage.stock.values() + salvage.delivered.values() + salvage.installed.values()
-		inventories.append_array([salvage.aboard, salvage.worker, salvage.reserved_cable])
+		inventories.append_array([salvage.aboard, salvage.reserved_cable])
 		for inventory in inventories:
 			accounted += int(inventory.get(id, 0))
 		assert(accounted == expected, "Component balance drift for " + id)

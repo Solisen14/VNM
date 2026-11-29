@@ -7,17 +7,17 @@ const Refinery = preload("res://refinery_unit.gd")
 const Motion = preload("res://worker_motion.gd")
 const OreField = preload("res://ore_field.gd")
 
-enum Stage { LOCKED, REPAIR, REACTOR_CUT, REACTOR_RELEASE, REACTOR_EXTRACT, REACTOR_SITE,
+enum Stage { LOCKED, REPAIR, REACTOR_CUT, REACTOR_SITE, REACTOR_RELEASE, REACTOR_EXTRACT,
 	REACTOR_TOW, REACTOR_RESTORE, CONDUIT, CABLE_ROUTE, CABLE_INSTALL, POWER_START, SEARCH,
-	CONTROLLER_REPAIR, CONTROLLER_FLIGHT, COMMISSION, ONLINE }
+	CONTROLLER_REPAIR, CONTROLLER_AWAKENED, CONTROLLER_FLIGHT, COMMISSION, ONLINE }
 
 const REACTOR_BAY := Vector2(1675, 266)
 const REACTOR_STAGING := Vector2(1675, -86)
-const SEARCH_CENTER := Vector2(-575, -460)
-const FOUNDER_SITE := Vector2(-756, -496)
-const RICH_FIELD := Vector2(-870, -665)
+const SEARCH_CENTER := Vector2(140, -610)
+const FOUNDER_SITE := Vector2(102, -720)
+const RICH_FIELD := Vector2(315, -665)
 const RICH_ROCKS := 26
-const RICH_UNITS_PER_ROCK := 14
+const RICH_UNITS_PER_ROCK := 24
 const REVEAL_DISTANCE := 190.0
 const SIGNAL_DISTANCE := 670.0
 const REACTOR_OUTPUT := 30
@@ -47,6 +47,7 @@ var reactor_cuts := 0
 var reactor_hull_stock := 0
 var reactor_ready := false
 var energy := STARTER_ENERGY
+var founder_name := "Controller 2"
 var founder_position := FOUNDER_SITE
 var founder_velocity := Vector2.ZERO
 var founder_heading := 0.0
@@ -67,7 +68,6 @@ var paused := false
 # Temporary industrial assignment uses an existing autonomous drone. The
 # assigned worker finishes its current bulk delivery before being reserved.
 var crew := -1
-var worker_operation := ""
 var work_clock := 0.0
 
 func _init() -> void:
@@ -89,9 +89,6 @@ func repair_target() -> String:
 		Stage.REACTOR_RESTORE: return "reactor"
 		Stage.CONTROLLER_REPAIR: return "controller_2" if founder_scanned else ""
 	return ""
-
-func delivery_target() -> String:
-	return "cable" if stage in [Stage.CONDUIT, Stage.CABLE_ROUTE] else repair_target()
 
 func conduit_stock() -> int:
 	return int(salvage.received("cable").get(Parts.CONDUIT, 0))
@@ -128,7 +125,7 @@ func contact_name(contact: String) -> String:
 		"refinery": return "Refinery 01"
 		"reactor_bay": return "Auxiliary reactor compartment"
 		"reactor": return "Auxiliary Fusion Reactor"
-		"controller_2": return "Controller 2" if founder_scanned else "Unresolved control craft"
+		"controller_2": return founder_name if founder_scanned else "Unresolved control craft"
 		"rich_ore": return "Ore Field 02 · Rich deposit"
 	return ""
 
@@ -201,7 +198,7 @@ func execute(game, contact: String, action: String) -> void:
 					reactor_ready = true
 					stage = Stage.CONDUIT
 				"controller_2":
-					stage = Stage.CONTROLLER_FLIGHT
+					stage = Stage.CONTROLLER_AWAKENED
 			salvage.authorized = "distribution_trunk" if stage == Stage.CONDUIT else ""
 			game.report("%s restored · Installed %s" % [contact_name(contact), fitted])
 		"Strip reactor shielding":
@@ -213,19 +210,33 @@ func execute(game, contact: String, action: String) -> void:
 		"Extract rich ore":
 			extract_rich_ore(game, free)
 
+func send_founder_to_refinery(designation: String) -> bool:
+	if stage != Stage.CONTROLLER_AWAKENED:
+		return false
+	var cleaned := designation.strip_edges().substr(0, 20)
+	if not cleaned.is_empty():
+		founder_name = cleaned
+	stage = Stage.CONTROLLER_FLIGHT
+	return true
+
 func extract_rich_ore(game, free: int) -> void:
 	if not rich_sample_valid or rich_sample_rock < 0:
 		return
-	var amount := mini(mini(free, 3), RICH_UNITS_PER_ROCK - rich_mined[rich_sample_rock])
-	for i in range(amount):
-		match OreField.mineral_at(rich_total + i):
-			"Fe": game.cargo_fe += 1
-			"Cu": game.cargo_cu += 1
-			"Si": game.cargo_si += 1
-	rich_mined[rich_sample_rock] += amount
-	rich_total += amount
-	game.ore += amount
+	var cargo := mine_rich_rock(rich_sample_rock, mini(free, 3))
+	game.cargo_fe += int(cargo["Fe"])
+	game.cargo_cu += int(cargo["Cu"])
+	game.cargo_si += int(cargo["Si"])
+	game.ore += int(cargo["Fe"]) + int(cargo["Cu"]) + int(cargo["Si"])
 	rich_sample_valid = false
+
+func mine_rich_rock(index: int, count: int) -> Dictionary:
+	var amount := mini(count, RICH_UNITS_PER_ROCK - rich_mined[index])
+	var cargo := {"Fe": 0, "Cu": 0, "Si": 0}
+	for i in range(amount):
+		cargo[OreField.mineral_at(rich_total + i)] += 1
+	rich_mined[index] += amount
+	rich_total += amount
+	return cargo
 
 func cut_reactor(amount: int) -> void:
 	if stage != Stage.REACTOR_CUT:
@@ -235,7 +246,7 @@ func cut_reactor(amount: int) -> void:
 	# The shielding is removed into the adjacent compartment's secured bin.
 	reactor_hull_stock += removed
 	if reactor_cuts == CUT_REQUIRED:
-		stage = Stage.REACTOR_RELEASE
+		stage = Stage.REACTOR_SITE
 		work_clock = 0.0
 
 func rich_center(index: int) -> Vector2:
@@ -261,8 +272,8 @@ func reactor_site_error(game, point: Vector2) -> String:
 		return "Choose open space above the hull"
 	if not game.is_charted(point):
 		return "Survey the installation site with HAL"
-	if point.distance_to(refinery.position) < 174.0 or point.distance_to(refinery.position) > 425.0:
-		return "Choose a site 174–425 units from the refinery"
+	if point.distance_to(refinery.position) < 170.0 or point.distance_to(refinery.position) > 625.0:
+		return "Choose a site 170–625 units from the refinery"
 	if not linked(game, point) or not linked(game, REACTOR_STAGING):
 		return "Keep the staging area and site within HAL's link"
 	var nearest := Geometry2D.get_closest_point_to_segment(refinery.position, REACTOR_STAGING, point)
@@ -279,11 +290,11 @@ func reactor_site_error(game, point: Vector2) -> String:
 
 func place_reactor(game, point: Vector2) -> String:
 	if stage != Stage.REACTOR_SITE:
-		return "The reactor is not staged"
+		return "The reactor bay is not cleared"
 	var error := reactor_site_error(game, point)
 	if error.is_empty():
 		reactor_destination = point
-		stage = Stage.REACTOR_TOW
+		stage = Stage.REACTOR_RELEASE
 	return error
 
 func route_cost(point: Vector2) -> int:
@@ -329,14 +340,11 @@ func dock_port() -> Vector2:
 func tick(game, delta: float) -> void:
 	paused = false
 	match stage:
-		Stage.REPAIR, Stage.REACTOR_RESTORE:
-			tick_component_salvage(game, delta)
-		Stage.REACTOR_CUT, Stage.REACTOR_RELEASE:
+		Stage.REACTOR_RELEASE:
 			tick_reactor_bay(game, delta)
 		Stage.REACTOR_EXTRACT, Stage.REACTOR_TOW:
 			tick_reactor_tow(game, delta)
 		Stage.CONDUIT, Stage.CABLE_ROUTE:
-			tick_component_salvage(game, delta)
 			if conduit_stock() >= ceili(reactor_position.distance_to(refinery.position) / CABLE_UNIT_LENGTH):
 				stage = Stage.CABLE_ROUTE
 		Stage.CABLE_INSTALL:
@@ -346,7 +354,7 @@ func tick(game, delta: float) -> void:
 			if elapsed >= 3.0:
 				refinery.powered = reactor_ready and conduit_installed() > 0 and REACTOR_OUTPUT >= refinery.power_draw and energy > 0.0
 				stage = Stage.SEARCH
-				game.report("Power available · Intermittent control-frequency anomaly to the west")
+				game.report("Power available · Intermittent control-frequency anomaly to the northwest")
 		Stage.SEARCH:
 			tick_search(game)
 		Stage.CONTROLLER_FLIGHT:
@@ -433,49 +441,23 @@ func work_at(game, point: Vector2, delta: float, duration: float) -> bool:
 	work_clock = 0.0
 	return true
 
-func tick_component_salvage(game, delta: float) -> void:
-	var target := delivery_target()
-	if not salvage.worker.is_empty():
-		if work_at(game, position_of(target), delta, TIMES["Deliver components"]):
-			game.report("Worker delivered · " + Parts.describe(salvage.worker))
-			salvage.deliver(target, salvage.worker)
-			release_worker(game)
-		return
-	var source := salvage.authorized
-	var operation := salvage.action(source, game.MINER_LOAD_SIZE)
-	if operation.is_empty() or operation == "Scan salvage machinery":
-		if crew >= 0:
-			release_worker(game)
-		return
-	if operation != worker_operation:
-		worker_operation = operation
-		work_clock = 0.0
-	if work_at(game, position_of(source), delta, TIMES[operation]):
-		salvage.work(source, operation, salvage.worker, game.MINER_LOAD_SIZE)
-		if not salvage.worker.is_empty():
-			game.report("Worker recovered from %s · %s" % [contact_name(source), Parts.describe(salvage.worker)])
-
 func tick_reactor_bay(game, delta: float) -> void:
-	var duration := 6.0 if stage == Stage.REACTOR_CUT else 8.0
-	if not work_at(game, REACTOR_BAY, delta, duration):
-		return
-	if stage == Stage.REACTOR_CUT:
-		cut_reactor(2)
-	else:
+	if work_at(game, REACTOR_BAY, delta, 8.0):
 		stage = Stage.REACTOR_EXTRACT
-		game.report("Auxiliary reactor disconnected · Towing it clear")
+		game.report("Auxiliary reactor disconnected · Towing it to the chosen site")
 
 func tick_reactor_tow(game, delta: float) -> void:
-	if not linked(game, reactor_position) or not linked(game, reactor_destination):
+	var target := REACTOR_STAGING if stage == Stage.REACTOR_EXTRACT else reactor_destination
+	if not linked(game, reactor_position) or not linked(game, target):
 		paused = true
 		return
-	reactor_position = reactor_position.move_toward(reactor_destination, 33.0 * delta)
+	reactor_position = reactor_position.move_toward(target, 33.0 * delta)
 	var worker: Dictionary = game.salvage_workers[crew]
 	worker["position"] = reactor_position + Vector2(-65, 8)
 	worker["velocity"] = Vector2.ZERO
-	if reactor_position == reactor_destination:
+	if reactor_position == target:
 		if stage == Stage.REACTOR_EXTRACT:
-			stage = Stage.REACTOR_SITE
+			stage = Stage.REACTOR_TOW
 		else:
 			stage = Stage.REACTOR_RESTORE
 			salvage.authorized = "coolant_pump"
@@ -494,11 +476,6 @@ func tick_cable(game, delta: float) -> void:
 		if not linked(game, point):
 			paused = true
 			return
-	# Deliver recovered segments already in transit before deploying the reserved route.
-	if not salvage.worker.is_empty():
-		if work_at(game, reactor_position, delta, TIMES["Deliver components"]):
-			salvage.deliver("cable", salvage.worker)
-		return
 	var point := cable_point(cable_progress)
 	if not work_at(game, point, delta, 0.0):
 		return
