@@ -106,6 +106,28 @@ func verify_insight() -> void:
 	game.state.industry.stage = State.Industry.Stage.COMMISSION
 	game.refresh()
 	assert(game.state.industry.refinery.specialization == "Fe" and game.prompt.text.contains("Commissioning"))
+	game.state.industry.stage = State.Industry.Stage.ONLINE
+	var production = game.state.industry.production
+	production.first_ingot = true
+	game.refresh()
+	assert(game.production_missions.visible and game.production_missions.text.contains("Copper and silicon"))
+	assert(game.production_missions.text.contains("Survey the damaged Sensor Array"))
+	production.sensor_investigated = true
+	production.storage_insight = true
+	game.refresh()
+	assert(game.production_missions.text.contains("Restoration pending"))
+	assert(game.prompt.text.to_lower().contains("scan"))
+	production.storage_design = true
+	game.refresh()
+	assert(game.placement_button.visible and game.placement_button.text == "Build Collection Platform")
+	var platform_site := site + Vector2(0, -210)
+	game.state.player = platform_site
+	game.state.chart_position()
+	game.placement_button.pressed.emit()
+	game.left_command(platform_site)
+	assert(production.platform_state == State.Industry.Production.Platform.BUILDING)
+	game.map.queue_redraw()
+	await process_frame
 	game.restart()
 	assert(not game.research.visible and not game.inventory.visible and not game.active_hud.visible,
 		"Restart left a gameplay overlay open")

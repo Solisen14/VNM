@@ -176,6 +176,7 @@ func _draw() -> void:
 		draw_texture_rect(exterior, Rect2(screen_point(HULL_BOUNDS.position), HULL_BOUNDS.size * zoom), false)
 	draw_ore_field()
 	draw_industrial_structures(state)
+	draw_production_structures(state)
 	draw_collection_fixture(state)
 	if state.refinery_phase >= State.RefineryPhase.EXTRACTING:
 		if state.refinery_phase >= State.RefineryPhase.ANCHORING:
@@ -188,6 +189,8 @@ func _draw() -> void:
 	if game.placing_refinery and not (game.research.visible or game.inventory.visible):
 		if state.industry.stage in [Industry.Stage.REACTOR_SITE, Industry.Stage.CABLE_ROUTE]:
 			draw_industrial_preview(state)
+		elif state.industry.stage == Industry.Stage.ONLINE:
+			draw_platform_preview(state)
 		else:
 			draw_refinery_preview(state)
 	draw_salvage_access_zone(state)
@@ -215,7 +218,7 @@ func _draw() -> void:
 				continue
 			var worker_position: Vector2 = worker["position"]
 			if state.is_charted(worker_position):
-				draw_worker_light(worker_position, float(worker["heading"]), true, int(worker["cargo"]) > 0)
+				draw_worker_light(worker_position, float(worker["heading"]), true, int(worker["cargo"]) > 0 or (state.industry.production.in_transit > 0 and state.salvage_workers.find(worker) == state.industry.crew))
 				if float(worker["time"]) > 0.0:
 					var duration: float = (State.HULL_CUT_TIME if String(worker["task"]) == "hull" else State.MINER_EXTRACTION_TIME) if bool(worker["to_hull"]) else State.MINER_UNLOAD_TIME
 					draw_work_arc(screen_point(worker_position), 12.0, float(worker["time"]) / duration)
@@ -556,7 +559,17 @@ func draw_refinery_marker(state: State) -> void:
 	var title := "REFINERY / IN TOW"
 	match state.refinery_phase:
 		State.RefineryPhase.ANCHORING: title = "REFINERY / ANCHORING"
-		State.RefineryPhase.PLACED: title = "REFINERY / OFFLINE"
+		State.RefineryPhase.PLACED:
+			title = "REFINERY / OFFLINE"
+			if state.industry.refinery.commissioned:
+				if state.industry.refinery.refined_output >= Industry.Refinery.OUTPUT_CAPACITY:
+					title = "REFINERY / OUTPUT FULL"
+				elif state.industry.refinery.processing():
+					title = "REFINERY / REFINING"
+					var light := 0.55 + 0.45 * sin(state.industry.refinery.cycle_time * 5.0)
+					draw_circle(at + Vector2(60, -34) * zoom, maxf(2.0, zoom * 3.0), Color(CYAN, light))
+				else:
+					title = "REFINERY / " + state.industry.refinery.status()
 	write(at + Vector2(-State.REFINERY_SIZE.x * zoom * 0.5, -State.REFINERY_SIZE.y * zoom * 0.5 - 8.0),
 		title, CYAN, 13)
 
@@ -598,6 +611,46 @@ func draw_industrial_structures(state: State) -> void:
 		draw_set_transform(at, industry.founder_heading, Vector2.ONE)
 		draw_texture_rect(CONTROLLER_2_SPRITE, Rect2(-extent * 0.5, extent), false)
 		draw_set_transform(Vector2.ZERO)
+
+func draw_production_structures(state: State) -> void:
+	var industry := state.industry
+	var production := industry.production
+	if production.first_ingot:
+		var at := screen_point(Industry.Production.SENSOR_POSITION)
+		var tint := CYAN if production.sensor_investigated else AMBER
+		draw_rect(Rect2(at - Vector2(34, 18) * zoom, Vector2(68, 36) * zoom), Color("#263337"))
+		draw_line(at - Vector2(26, 0) * zoom, at + Vector2(26, 0) * zoom, tint, maxf(1.0, 3.0 * zoom))
+		for x in [-23.0, 0.0, 23.0]:
+			draw_arc(at + Vector2(x, 0) * zoom, 10.0 * zoom, PI, TAU, 12, tint, maxf(1.0, zoom))
+	if production.platform_state != Industry.Production.Platform.NONE:
+		var progress := float(production.construction_ingots) / Industry.Production.PLATFORM_COST
+		var online := production.platform_state == Industry.Production.Platform.ONLINE
+		draw_platform(production.platform_position, CYAN if online else AMBER, 1.0 if online else progress, online)
+
+func draw_platform(point: Vector2, tint: Color, progress: float, online: bool) -> void:
+	var at := screen_point(point)
+	var bounds := Rect2(at - Vector2(42, 26) * zoom, Vector2(84, 52) * zoom)
+	draw_rect(bounds, Color("#222d2d"))
+	draw_rect(bounds, tint, false, maxf(1.0, zoom))
+	var fill := Rect2(bounds.position + Vector2.ONE * zoom, Vector2(82.0 * progress, 50.0) * zoom)
+	draw_rect(fill, Color("#465551"))
+	for x in [-38.0, 38.0]:
+		for y in [-22.0, 22.0]:
+			draw_circle(at + Vector2(x, y) * zoom, maxf(2.0, 3.0 * zoom), tint)
+	if online:
+		for x in [-24.0, 0.0, 24.0]:
+			draw_rect(Rect2(at + Vector2(x - 9, -15) * zoom, Vector2(18, 30) * zoom), Color("#67736b"))
+
+func draw_platform_preview(state: State) -> void:
+	var cursor := get_local_mouse_position()
+	if not Rect2(Vector2.ZERO, size).has_point(cursor):
+		return
+	var point := world_point(cursor)
+	var error := state.industry.production.placement_error(state, point)
+	var tint := CYAN if error.is_empty() else AMBER
+	draw_platform(point, tint, 0.0, false)
+	var caption := "Click to mark construction site" if error.is_empty() else error
+	write(cursor.clamp(Vector2(12, 26), size - Vector2(290, 26)) + Vector2(0, -9), caption, tint, 13)
 
 func draw_auxiliary_reactor(point: Vector2, tint: Color, active: bool) -> void:
 	var at := screen_point(point)

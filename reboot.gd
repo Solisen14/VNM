@@ -62,6 +62,7 @@ var signals_button: Button
 var footer: Label
 var phase_heading: Label
 var industrial_status: Label
+var production_missions: Label
 
 func _ready() -> void:
 	get_window().min_size = Vector2i(900, 600)
@@ -111,6 +112,7 @@ func _ready() -> void:
 	objective_docked.add_child(phase_heading)
 	prompt = paragraph(objective_docked, 16, PALE)
 	industrial_status = paragraph(objective_docked, 12, GREEN)
+	production_missions = paragraph(objective_docked, 13, MUTED)
 	placement_button = make_button(objective_docked, "Choose refinery site", toggle_refinery_placement)
 	contact_details = paragraph(side, 14, MUTED)
 	work_panel = VBoxContainer.new()
@@ -375,6 +377,7 @@ func left_command(point: Vector2) -> void:
 			match industry.stage:
 				State.Industry.Stage.REACTOR_SITE: error = industry.place_reactor(state, point)
 				State.Industry.Stage.CABLE_ROUTE: error = industry.install_cable(state, point)
+				State.Industry.Stage.ONLINE: error = industry.production.place_platform(state, point)
 				_:
 					if not state.place_refinery(point):
 						error = state.notice
@@ -388,7 +391,7 @@ func left_command(point: Vector2) -> void:
 		map.following = true
 
 func toggle_refinery_placement() -> void:
-	if state.refinery_phase != State.RefineryPhase.SITE and state.industry.stage not in [State.Industry.Stage.REACTOR_SITE, State.Industry.Stage.CABLE_ROUTE]:
+	if not placement_button.visible:
 		return
 	placing_refinery = not placing_refinery
 	refresh()
@@ -474,12 +477,16 @@ func refresh() -> void:
 		if not state.refinery_exposed:
 			prompt.text += "\nRight-click the authorized hull to help salvage."
 	var stage := state.industry.stage
-	placement_button.visible = state.refinery_phase == State.RefineryPhase.SITE or stage in [State.Industry.Stage.REACTOR_SITE, State.Industry.Stage.CABLE_ROUTE]
+	var production := state.industry.production
+	var building_available := production.storage_design and production.platform_state == State.Industry.Production.Platform.NONE
+	placement_button.visible = state.refinery_phase == State.RefineryPhase.SITE or stage in [State.Industry.Stage.REACTOR_SITE, State.Industry.Stage.CABLE_ROUTE] or building_available
 	var placement_label := "Choose refinery site"
 	if stage == State.Industry.Stage.REACTOR_SITE:
 		placement_label = "Choose reactor site"
 	elif stage == State.Industry.Stage.CABLE_ROUTE:
 		placement_label = "Route power cable"
+	elif building_available:
+		placement_label = "Build Collection Platform"
 	placement_button.text = "Cancel preview [Esc]" if placing_refinery else placement_label
 	if state.refinery_exposed and (state.active_drones > 1 or state.refinery_phase == State.RefineryPhase.PLACED):
 		phase_heading.text = "REFINERY RECOVERY"
@@ -489,8 +496,14 @@ func refresh() -> void:
 		industrial_status.text = "REFINERY 01 · " + state.industry.refinery.status()
 		if state.work_action == "Repair refinery":
 			industrial_status.text = "REFINERY 01 · REPAIRING"
-		phase_heading.text = "RESTORE INDUSTRIAL OPERATIONS"
+		phase_heading.text = "IRON PRODUCTION" if stage == State.Industry.Stage.ONLINE else "RESTORE INDUSTRIAL OPERATIONS"
 		prompt.text = industrial_objective()
+	production_missions.visible = production.first_ingot
+	if production.first_ingot:
+		var sensor_objective := "Survey the damaged Sensor Array aboard the Asterion."
+		if production.sensor_investigated:
+			sensor_objective = "Survey complete · Restoration pending."
+		production_missions.text = "INDUSTRIAL EXPANSION\nCopper and silicon need two more refineries. Manufacturing required.\n\nRESTORE SENSOR ARRAY\n" + sensor_objective
 	var controls := "Scroll / Q and E to zoom"
 	if phase >= State.Phase.FLIGHT:
 		controls += "   ·   A/D turn   ·   W/S thrust"
@@ -541,6 +554,10 @@ func refresh() -> void:
 			var industry := state.industry
 			cargo.text += "\n\nREFINERY 01 / IRON (Fe) · %s\nRecovered components aboard: %s" % [
 				industry.refinery.status(), State.Industry.Parts.describe(industry.salvage.aboard)]
+			if industry.refinery.commissioned:
+				cargo.text += "\n" + industry.refinery_status()
+				if industry.production.platform_state != State.Industry.Production.Platform.NONE:
+					cargo.text += "\nCollection Platform · " + industry.production.platform_status()
 			if industry.reactor_ready:
 				cargo.text += "\nAuxiliary power %d / %d kW available · Starter reserve %d kJ" % [
 					industry.REACTOR_OUTPUT if industry.energy > 0.0 else 0, industry.REACTOR_OUTPUT, ceili(industry.energy)]
@@ -571,6 +588,11 @@ func refresh() -> void:
 			research_status.text = "Salvage unlocked. Three repairable workers detected.\nRecovered hull material: %d / %d units." % [
 				state.hull_extracted, State.REFINERY_EXPOSURE
 			]
+			if production.storage_insight:
+				var storage := "Scan the Collection Point to learn the design."
+				if production.storage_design:
+					storage = "Collection Platform construction unlocked."
+				research_status.text += "\nMaterial Storage · " + storage
 			if state.refinery_exposed:
 				research_status.text += "\n" + (refinery_objective() if stage == State.Industry.Stage.LOCKED else industrial_objective())
 
@@ -641,8 +663,21 @@ func industrial_objective() -> String:
 				return "Commissioning · Controller handshake"
 			return "Commissioning · Initializing %s processing" % industry.refinery.specialization
 		State.Industry.Stage.ONLINE:
-			return "%s · %s\nLogistics / Hauling Insight unlocked" % [industry.refinery.status(), industry.refinery.specialization]
+			return production_objective()
 	return ""
+
+func production_objective() -> String:
+	var industry := state.industry
+	var production := industry.production
+	if production.platform_state == State.Industry.Production.Platform.ONLINE:
+		return production.platform_status() + "\n" + industry.refinery.production_status()
+	if production.platform_state == State.Industry.Production.Platform.BUILDING:
+		return production.platform_status() + ("\nBring HAL within hauling range." if production.link_paused else "")
+	if production.storage_design:
+		return "Choose a surveyed site for the platform." if placing_refinery else "Build a Collection Platform · %d Iron Ingots" % production.PLATFORM_COST
+	if production.storage_insight:
+		return "Material Storage Insight\nRight-click the Collection Point to scan its design."
+	return industry.refinery_status()
 
 func component_objective(target: String) -> String:
 	var industry := state.industry
