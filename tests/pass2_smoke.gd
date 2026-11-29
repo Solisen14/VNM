@@ -26,6 +26,7 @@ func _initialize() -> void:
 		state.asteroid_mined, 0) == -1, "A depleted field is still selectable")
 
 	var game := State.new()
+	assert(game.skip_opening())
 	assert(game.begin("HAL"), "Safe mode lost")
 	game.set_phase(State.Phase.CONTACTS)
 	for contact in State.PRIMARY:
@@ -73,6 +74,7 @@ func _initialize() -> void:
 	assert(game.chart.size() == chart_before, "Autonomous mining expanded explored terrain")
 	# Full flight integration: zero teleportation or fake arrival events.
 	var flight := State.new()
+	flight.skip_opening()
 	flight.begin("HAL")
 	flight.set_phase(State.Phase.CONTACTS)
 	for contact in State.PRIMARY:

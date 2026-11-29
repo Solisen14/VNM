@@ -32,6 +32,7 @@ func _ready() -> void:
 	clip_contents = true
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	hull = load_ship_art("res://assets/mothership.webp")
+	intact_hull = load_ship_art("res://assets/mothership-intact.webp")
 	reset_view()
 
 func reset_view() -> void:
@@ -162,7 +163,11 @@ func _draw() -> void:
 		return
 	var state: State = game.state
 	draw_rect(Rect2(Vector2.ZERO, size), Color("#11191c"))
+	if state.phase == State.Phase.CINEMATIC:
+		draw_asterion_failure(state.opening)
+		return
 	if state.phase < State.Phase.SENSORS:
+		draw_rect(Rect2(Vector2.ZERO, size), Color("#060b08"))
 		return
 	draw_chart_background()
 	sync_matter_visuals(state)
@@ -233,6 +238,25 @@ func _draw() -> void:
 	draw_string(get_theme_default_font(), Vector2(17, size.y - 18),
 		"LOCAL SENSOR RANGE  /  %d%% VIEW" % roundi(zoom * 100), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, CYAN)
 	draw_scale_ruler()
+
+func draw_asterion_failure(opening: Opening) -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color.BLACK)
+	var elapsed := opening.time
+	var center := size * Vector2(0.5, 0.47)
+	var art := intact_hull if elapsed < Opening.BLAST_AT else hull
+	if art:
+		var width := size.x * 0.76
+		var extent := art.get_size() * (width / art.get_width())
+		draw_texture_rect(art, Rect2(center - extent * Vector2(0.5, 0.32), extent), false)
+	if elapsed >= Opening.BLAST_AT:
+		draw_opening_blast(center, elapsed - Opening.BLAST_AT)
+		return
+	var scale := minf(size.x, size.y) * 0.0014
+	for i in range(Opening.FLEET_SIZE):
+		var position := opening.position_at(i, elapsed) - Opening.Simulation.WRECK
+		draw_circle(center + position * scale, 1.35, CYAN if i % 3 != 0 else AMBER)
+	var caption := "MCV ASTERION / ORE TRANSFER" if elapsed < Opening.RECALL_AT else "MCV ASTERION / FLEET RECALL"
+	write(Vector2(24, 40), caption, CYAN, 15)
 
 func draw_collection_fixture(state: State) -> void:
 	var at := screen_point(State.STOCKPILE)

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Physical commissioning sequence for the first refinery.
 
+const Identity = preload("res://controller_identity.gd")
 const Salvage = preload("res://asterion_components.gd")
 const Parts = Salvage.Parts
 const Production = preload("res://production_chain.gd")
@@ -50,7 +51,10 @@ var reactor_cuts := 0
 var reactor_hull_stock := 0
 var reactor_ready := false
 var energy := STARTER_ENERGY
-var founder_name := "Controller 2"
+var founder_name := Identity.SECOND
+var founder_identifier: String:
+	get:
+		return Identity.SECOND
 var founder_position := FOUNDER_SITE
 var founder_velocity := Vector2.ZERO
 var founder_heading := 0.0
@@ -174,7 +178,7 @@ func interaction_hint(contact: String, free_hold: int) -> String:
 	if contact == repair_target():
 		return "Delivered: " + Parts.describe(salvage.received(contact))
 	if contact == "rich_ore" and free_hold <= 0:
-		return "HAL's hold is full. Deliver its cargo before recovering more."
+		return "Your hold is full. Deliver its cargo before recovering more."
 	if contact == "sensor_array" and production.sensor_investigated:
 		return "Survey complete · Damaged, potentially recoverable. Restoration pending."
 	if contact == "collection_platform":
@@ -303,11 +307,11 @@ func reactor_site_error(game, point: Vector2) -> String:
 	if not game.WORLD.grow(-85).has_point(point) or point.y > -85:
 		return "Choose open space above the hull"
 	if not game.is_charted(point):
-		return "Survey the installation site with HAL"
+		return "Survey the installation site with your local sensors"
 	if point.distance_to(refinery.position) < 170.0 or point.distance_to(refinery.position) > 625.0:
 		return "Choose a site 170–625 units from the refinery"
 	if not linked(game, point) or not linked(game, REACTOR_STAGING):
-		return "Keep the staging area and site within HAL's link"
+		return "Keep the staging area and site within your link"
 	var nearest := Geometry2D.get_closest_point_to_segment(refinery.position, REACTOR_STAGING, point)
 	if nearest.distance_to(refinery.position) < 170.0:
 		return "Keep the tow clear of the refinery"
@@ -336,7 +340,7 @@ func cable_error(game, point: Vector2) -> String:
 	if not game.WORLD.has_point(point) or point.y >= game.HULL_BOUNDS.position.y or not game.is_charted(point):
 		return "Choose a surveyed waypoint above the hull"
 	if not linked(game, point) or not linked(game, reactor_position) or not linked(game, refinery.position):
-		return "Keep the entire route within HAL's link"
+		return "Keep the entire route within your link"
 	var previous := reactor_position
 	for endpoint in [point, refinery.position]:
 		if Geometry2D.get_closest_point_to_segment(game.STOCKPILE, previous, endpoint).distance_to(game.STOCKPILE) < 42.0:

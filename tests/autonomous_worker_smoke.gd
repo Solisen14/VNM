@@ -14,6 +14,7 @@ func _initialize() -> void:
 	flight.fly(0.5, 0.0, -1.0)
 	assert(flight.velocity.x > 0.0 and flight.velocity.x < 10.0, "Reverse thrust snapped velocity")
 	var game := State.new()
+	game.skip_opening()
 	game.begin("HAL")
 	game.set_phase(State.Phase.CONTACTS)
 	for contact in State.PRIMARY:

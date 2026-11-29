@@ -41,9 +41,9 @@ func placement_error(game, point: Vector2) -> String:
 	if not game.WORLD.grow(-PLATFORM_CLEARANCE).has_point(point) or point.y + PLATFORM_CLEARANCE > game.HULL_BOUNDS.position.y:
 		return "Choose clear space above the hull"
 	if not game.is_charted(point):
-		return "Survey the construction site with HAL"
+		return "Survey the construction site with your local sensors"
 	if not game.industry.linked(game, point) or not game.industry.linked(game, game.industry.refinery.position):
-		return "Keep the site and refinery inside HAL's link"
+		return "Keep the site and refinery inside your link"
 	if point.distance_to(game.industry.refinery.position) < 170.0 or point.distance_to(game.industry.reactor_position) < 145.0 or point.distance_to(game.STOCKPILE) < 104.0:
 		return "Clear the refinery, reactor and Collection Point"
 	for i in range(OreField.ROCK_COUNT + game.industry.RICH_ROCKS):

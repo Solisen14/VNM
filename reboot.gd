@@ -11,9 +11,9 @@ const FONT := preload("res://assets/reboot_mono.tres")
 const PHASE_PROMPTS := [
 	"", "",
 	"Zoom out, then back in. Use the mouse wheel or Q / E.",
-	"Turn with A / D. Apply forward or reverse thrust with W / S.",
+	"Turn with A / D. Test forward thrust with W and reverse thrust with S.",
 	"Left-click a point in space and let the flight computer take you there.",
-	"Calling the Asterion and the mining fleet. Awaiting reply…",
+	"Sweeping local frequencies for nearby signals…",
 	"Investigate the three signals. Right-click each contact to approach and scan.",
 	"Gather ore and recover two spare parts. Return to the damaged miner to repair it.",
 	"Miner 031 has rebooted. You can keep extracting ore and deliver it to the Collection Point.",
@@ -24,7 +24,9 @@ var state := State.new()
 var map: FlightMap
 var selected := ""
 var boot: CenterContainer
-var boot_text: Label
+var boot_text: RichTextLabel
+var skip_intro_button: Button
+var boot_stage := State.Phase.CINEMATIC
 var designation: LineEdit
 var designation_label: Label
 var accept_name: Button
@@ -77,7 +79,7 @@ func _ready() -> void:
 	system_label = make_label("", 13, GREEN)
 	system_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(system_label)
-	research_button = make_button(header, "Insight Tree [I]", toggle_research)
+	research_button = make_button(header, "Insight Web [I]", toggle_research)
 	inventory_button = make_button(header, "Cargo [C]", toggle_inventory)
 	follow_button = make_button(header, "Follow controller", func() -> void: map.follow_player())
 	signals_button = make_button(header, "Frame signals", func() -> void: map.frame_signals())
@@ -132,7 +134,6 @@ func _ready() -> void:
 	footer = make_label("", 13, MUTED)
 	body_footer.add_child(footer)
 	research.hide()
-	designation.grab_focus.call_deferred()
 	refresh()
 
 func build_boot(view: Control) -> void:
@@ -140,22 +141,43 @@ func build_boot(view: Control) -> void:
 	boot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	view.add_child(boot)
 	var terminal := VBoxContainer.new()
-	terminal.custom_minimum_size.x = 480
-	terminal.add_theme_constant_override("separation", 14)
-	boot.add_child(panel(terminal, "#0a1510", 25))
-	boot_text = make_label("", 17, GREEN)
-	boot_text.add_theme_font_override("font", FONT)
+	terminal.custom_minimum_size.x = 540
+	terminal.add_theme_constant_override("separation", 12)
+	boot.add_child(panel(terminal, "#07120d", 22))
+	boot_text = RichTextLabel.new()
+	boot_text.bbcode_enabled = true
+	boot_text.fit_content = true
+	boot_text.scroll_active = false
+	boot_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boot_text.add_theme_color_override("default_color", GREEN)
+	boot_text.add_theme_font_override("normal_font", FONT)
+	boot_text.add_theme_font_size_override("normal_font_size", 16)
+	boot_text.add_theme_font_size_override("italics_font_size", 16)
 	terminal.add_child(boot_text)
-	designation_label = make_label("What is your designation?", 16, GREEN)
+	designation_label = make_label("ENTER AUTONOMOUS DESIGNATION", 16, GREEN)
 	designation_label.add_theme_font_override("font", FONT)
 	terminal.add_child(designation_label)
 	designation = LineEdit.new()
-	designation.placeholder_text = "Enter designation"
+	designation.placeholder_text = State.Identity.PLAYER
 	designation.max_length = 20
 	designation.add_theme_color_override("font_color", GREEN)
 	designation.text_submitted.connect(func(_value: String) -> void: accept_designation())
 	terminal.add_child(designation)
-	accept_name = make_button(terminal, "Accept designation", accept_designation)
+	accept_name = make_button(terminal, "Confirm designation", accept_designation)
+	skip_intro_button = Button.new()
+	skip_intro_button.text = "Skip intro"
+	view.add_child(skip_intro_button)
+	skip_intro_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	skip_intro_button.offset_left = 16
+	skip_intro_button.offset_top = -46
+	skip_intro_button.offset_right = 126
+	skip_intro_button.offset_bottom = -14
+	skip_intro_button.pressed.connect(skip_intro)
+
+func skip_intro() -> void:
+	if state.skip_opening():
+		refresh()
+		map.queue_redraw()
 
 func build_insight_popup(view: Control) -> void:
 	insight_popup = CenterContainer.new()
@@ -168,19 +190,19 @@ func build_insight_popup(view: Control) -> void:
 	insight_card = panel(message, "#192725", 20)
 	insight_popup.add_child(insight_card)
 	add_scrim(insight_popup)
-	insight_popup_title = make_label("FIRST INSIGHT", 13, GREEN)
+	insight_popup_title = make_label("INSIGHT / FIELD REPAIR", 13, GREEN)
 	message.add_child(insight_popup_title)
 	insight_headline = make_label("I can repair the mining drone.", 21, PALE)
 	message.add_child(insight_headline)
 	insight_description = paragraph(message, 15, MUTED)
-	insight_description.text = "Press I to open the Insight Tree and see what Field Repair requires."
+	insight_description.text = "Press I to open the Insight Web and see what Field Repair requires."
 	founder_designation = LineEdit.new()
 	founder_designation.max_length = 20
-	founder_designation.placeholder_text = "Controller 2"
+	founder_designation.placeholder_text = State.Identity.SECOND
 	founder_designation.text_submitted.connect(func(_value: String) -> void: open_first_insight())
 	message.add_child(founder_designation)
 	founder_designation.hide()
-	insight_open_button = make_button(message, "Open Insight Tree [I]", open_first_insight)
+	insight_open_button = make_button(message, "Open Insight Web [I]", open_first_insight)
 	insight_popup.hide()
 
 func open_first_insight() -> void:
@@ -270,14 +292,21 @@ func build_window(view: Control, title: String, width: float, close: Callable, c
 
 func build_research(view: Control) -> void:
 	var contents := VBoxContainer.new()
-	research = build_window(view, "Insight Tree", 490, toggle_research, contents)
-	for title in ["Field Repair", "Salvage", "Refinery Recovery", "Logistics / Hauling", "Component Manufacturing", "Drone Construction"]:
+	research = build_window(view, "Insight Web", 490, toggle_research, contents)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size.y = 355
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	contents.add_child(scroll)
+	var nodes := VBoxContainer.new()
+	nodes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(nodes)
+	for title in ["Core Understandings", "Field Repair", "Salvage", "Refinery Recovery", "Logistics / Hauling", "Component Manufacturing", "Drone Construction"]:
 		if not insight_tree_nodes.is_empty():
-			contents.add_child(make_label("↓", 13, MUTED))
+			nodes.add_child(make_label("↓", 13, MUTED))
 		var node := make_label(title, 16, PALE)
 		insight_tree_nodes.append(node)
-		contents.add_child(panel(node, "#20332e", 7))
-	research_status = paragraph(contents, 14, PALE)
+		nodes.add_child(panel(node, "#20332e", 7))
+	research_status = paragraph(nodes, 14, PALE)
 
 func build_inventory(view: Control) -> void:
 	var contents := VBoxContainer.new()
@@ -311,25 +340,16 @@ func _physics_process(delta: float) -> void:
 			map.follow_player()
 		if state.phase == State.Phase.CONTACTS:
 			map.frame_signals()
-		match state.phase:
-			State.Phase.SENSORS:
-				show_briefing("LOCAL SENSORS", "Bring the field into view", PHASE_PROMPTS[state.phase], "Continue", true)
-			State.Phase.FLIGHT:
-				show_briefing("FLIGHT CONTROL", "Test manual flight", PHASE_PROMPTS[state.phase], "Continue", true)
-			State.Phase.WAYFINDING:
-				show_briefing("WAYFINDING", "Plot a waypoint", PHASE_PROMPTS[state.phase], "Continue", true)
-			State.Phase.CONTACTS:
-				show_briefing("SIGNALS DETECTED", "Scan three contacts", PHASE_PROMPTS[state.phase], "Continue", true)
-			State.Phase.FIELD_REPAIR:
-				show_briefing("FIRST INSIGHT", "I can repair the mining drone.",
-					"Collect %d ore and recover %d spare parts to restore Miner 031." % [State.ORE_REQUIRED, State.PARTS_REQUIRED],
-					"Open Insight Tree [I]", false)
+		if state.phase == State.Phase.FIELD_REPAIR:
+			show_briefing("INSIGHT / FIELD REPAIR", "I can repair the mining drone.",
+				"Collect %d ore and recover %d spare parts to restore Miner 031." % [State.ORE_REQUIRED, State.PARTS_REQUIRED],
+				"Open Insight Web [I]", false)
 	if state.salvage_insight_ready and not state.salvage_insight_unlocked and not insight_popup.visible:
-		show_briefing("SECOND INSIGHT / SALVAGE", "Why is the ore stockpiling here?",
+		show_briefing("INSIGHT / SALVAGE", "Why is the ore stockpiling here?",
 			"The Collection Point connects to a buried refinery. I can authorize salvage of its access plating. Three dormant workers are close enough to repair.",
-			"Open Insight Tree [I]", false)
+			"Open Insight Web [I]", false)
 	if state.refinery_phase == State.RefineryPhase.EXPOSED and state.active_drones > 1 and not insight_popup.visible:
-		show_briefing("THIRD INSIGHT / REFINERY RECOVERY", "I can recover the refinery.",
+		show_briefing("INSIGHT / REFINERY RECOVERY", "I can recover the refinery.",
 			"The housing is damaged, but the assembly is intact. I’ll choose where to anchor it, then send the salvagers to release the restraints and tow it there.",
 			"Plan recovery [I]", false)
 	if state.industry.stage == State.Industry.Stage.CONTROLLER_AWAKENED and not insight_popup.visible:
@@ -338,7 +358,7 @@ func _physics_process(delta: float) -> void:
 	map.queue_redraw()
 
 func show_founder_briefing() -> void:
-	show_briefing("CONTROLLER 2 / SIGNAL RESTORED", "I heard you calling, HAL.",
+	show_briefing("%s / SIGNAL RESTORED" % state.industry.founder_identifier, "I heard you calling, %s." % state.name_text,
 		"My last clear memory is the Asterion going dark. You got me running again. I can take the refinery while you keep searching. What should I call myself?",
 		"Send to refinery", true)
 	founder_designation.clear()
@@ -368,6 +388,8 @@ func accept_designation() -> void:
 	if state.begin(designation.text):
 		designation.release_focus()
 		accept_name.release_focus()
+		refresh()
+		map.queue_redraw()
 
 func left_command(point: Vector2) -> void:
 	if not (insight_popup.visible or research.visible or inventory.visible) and state.phase >= State.Phase.WAYFINDING:
@@ -410,7 +432,7 @@ func toggle_research() -> void:
 	if insight_popup.visible:
 		if not tutorial_briefing:
 			open_first_insight()
-	elif state.phase >= State.Phase.FIELD_REPAIR:
+	elif state.core_understanding and state.phase >= State.Phase.SENSORS:
 		inventory.hide()
 		research.visible = not research.visible
 
@@ -430,13 +452,14 @@ func restart() -> void:
 	inventory.hide()
 	finish_objective_animation()
 	refresh()
-	designation.grab_focus()
+	map.queue_redraw()
 
 func refresh() -> void:
 	var phase := state.phase
 	var early := phase < State.Phase.SENSORS
-	boot.visible = early
-	research_button.visible = phase >= State.Phase.FIELD_REPAIR
+	boot.visible = early and phase != State.Phase.CINEMATIC
+	skip_intro_button.visible = phase in [State.Phase.CINEMATIC, State.Phase.DIAGNOSTICS]
+	research_button.visible = state.core_understanding and not early
 	inventory_button.visible = phase >= State.Phase.FIELD_REPAIR
 	active_hud.visible = not early and not insight_popup.visible
 	follow_button.visible = not early
@@ -446,18 +469,21 @@ func refresh() -> void:
 		refresh_boot()
 		footer.text = ""
 		return
-	var stages := ["", "", "LOCAL SENSORS ONLINE", "FLIGHT CONTROL ONLINE", "WAYFINDING ONLINE", "COMMUNICATIONS ONLINE",
+	var stages := ["", "", "LOCAL SENSORS ONLINE", "FLIGHT CONTROL ONLINE", "WAYFINDING ONLINE", "LOCAL SIGNAL SWEEP",
 		"UNRESOLVED SIGNALS", "FIELD REPAIR", "MINER 031 ONLINE", "AUTONOMOUS MINING"]
 	phase_heading.text = stages[phase]
 	prompt.text = PHASE_PROMPTS[phase]
 	if phase == State.Phase.CONTACTS:
-		prompt.text = "Scan contacts  %d / %d" % [state.scanned.size(), State.PRIMARY.size()]
+		prompt.text = "Right-click to scan the three contacts  ·  %d / %d" % [state.scanned.size(), State.PRIMARY.size()]
 	elif phase == State.Phase.FIELD_REPAIR:
 		if state.ore >= State.ORE_REQUIRED and state.parts >= State.PARTS_REQUIRED:
 			prompt.text = "Repair Miner 031"
 		else:
 			prompt.text = "Collect %d ore  ·  %d / %d\nRecover spare parts  ·  %d / %d" % [
 				State.ORE_REQUIRED, mini(state.ore, State.ORE_REQUIRED), State.ORE_REQUIRED, state.parts, State.PARTS_REQUIRED]
+	if phase == State.Phase.FLIGHT:
+		prompt.text += "\n%s Turn   %s Forward   %s Reverse" % [
+			"✓" if state.turned else "○", "✓" if state.thrust_used else "○", "✓" if state.reverse_used else "○"]
 	if phase in [State.Phase.SENSORS, State.Phase.FLIGHT] and state.practice_time > 0.0:
 		prompt.text += "\nControls confirmed."
 	if phase == State.Phase.HAULING and not state.salvage_insight_ready:
@@ -469,7 +495,7 @@ func refresh() -> void:
 		if state.repair_kits > 0:
 			prompt.text = "Repair supplies aboard! Right-click a damaged worker to restore it."
 		elif state.active_drones == 1 and (state.ore > 0 or state.hull_cargo > 0):
-			prompt.text = "To repair a worker, first unload HAL's cargo at the Collection Point."
+			prompt.text = "To repair a worker, first unload your cargo at the Collection Point."
 		elif state.active_drones == 1:
 			prompt.text = "Collect repair supplies at the Collection Point (2 Fe + 1 Cu)."
 		else:
@@ -571,17 +597,20 @@ func refresh() -> void:
 			]
 	notice.text = state.notice if state.notice_time > 0 else ""
 	notice.visible = not notice.text.is_empty()
-	insight_tree_nodes[0].text = "Field Repair  ·  %s" % ("Complete" if phase >= State.Phase.HAULING else "Available")
-	insight_tree_nodes[1].text = "Salvage  ·  %s" % ("Unlocked" if state.salvage_insight_unlocked else "Requires 10 deposited ore")
-	insight_tree_nodes[2].text = "Refinery Recovery  ·  Locked"
+	insight_tree_nodes[0].text = "Core Understandings  ·  Unlocked"
+	insight_tree_nodes[1].text = "Field Repair  ·  %s" % ("Complete" if phase >= State.Phase.HAULING else ("Available" if phase >= State.Phase.FIELD_REPAIR else "Locked"))
+	insight_tree_nodes[2].text = "Salvage  ·  %s" % ("Unlocked" if state.salvage_insight_unlocked else "Requires 10 deposited ore")
+	insight_tree_nodes[3].text = "Refinery Recovery  ·  Locked"
 	if state.refinery_phase == State.RefineryPhase.EXPOSED:
-		insight_tree_nodes[2].text = "Refinery Recovery  ·  Available"
-	elif state.refinery_phase >= State.RefineryPhase.DISCONNECTING:
-		insight_tree_nodes[2].text = "Refinery Recovery  ·  Unlocked"
-	insight_tree_nodes[3].text = "Logistics / Hauling  ·  %s" % ("Unlocked" if state.industry.logistics_unlocked else "Locked")
-	insight_tree_nodes[4].text = "Component Manufacturing  ·  Locked"
-	insight_tree_nodes[5].text = "Drone Construction  ·  Locked"
+		insight_tree_nodes[3].text = "Refinery Recovery  ·  Available"
+	elif state.refinery_phase >= State.RefineryPhase.SITE:
+		insight_tree_nodes[3].text = "Refinery Recovery  ·  Unlocked"
+	insight_tree_nodes[4].text = "Logistics / Hauling  ·  %s" % ("Unlocked" if state.industry.logistics_unlocked else "Locked")
+	insight_tree_nodes[5].text = "Component Manufacturing  ·  Locked"
+	insight_tree_nodes[6].text = "Drone Construction  ·  Locked"
 	research_status.text = "Ore   %d / %d\nSpare parts   %d / %d\nRepair the damaged miner" % [state.ore, State.ORE_REQUIRED, state.parts, State.PARTS_REQUIRED]
+	if phase < State.Phase.FIELD_REPAIR:
+		research_status.text = "Vessel class identified · " + State.Identity.VESSEL_CLASS
 	if phase >= State.Phase.HAULING:
 		research_status.text = "Field Repair complete · Miner 031 online.\nOre collected: %d / %d." % [mini(State.ORE_COLLECTION_GOAL, state.ore_collected), State.ORE_COLLECTION_GOAL]
 		if state.salvage_insight_unlocked:
@@ -598,7 +627,7 @@ func refresh() -> void:
 
 func refinery_objective() -> String:
 	if state.refinery_link_paused:
-		return "Recovery paused · Bring HAL within link range"
+		return "Recovery paused · Move within link range"
 	match state.refinery_phase:
 		State.RefineryPhase.EXPOSED:
 			return "Review the refinery Insight"
@@ -622,7 +651,7 @@ func industrial_objective() -> String:
 	var industry := state.industry
 	var stage := industry.stage
 	if industry.paused:
-		return "Work paused · Bring HAL within communications range"
+		return "Work paused · Move within communications range"
 	match stage:
 		State.Industry.Stage.REPAIR:
 			if state.work_action == "Repair refinery":
@@ -672,7 +701,7 @@ func production_objective() -> String:
 	if production.platform_state == State.Industry.Production.Platform.ONLINE:
 		return production.platform_status() + "\n" + industry.refinery.production_status()
 	if production.platform_state == State.Industry.Production.Platform.BUILDING:
-		return production.platform_status() + ("\nBring HAL within hauling range." if production.link_paused else "")
+		return production.platform_status() + ("\nMove within hauling range." if production.link_paused else "")
 	if production.storage_design:
 		return "Choose a surveyed site for the platform." if placing_refinery else "Build a Collection Platform · %d Iron Ingots" % production.PLATFORM_COST
 	if production.storage_insight:
@@ -699,20 +728,20 @@ func refresh_boot() -> void:
 	designation.visible = waiting
 	designation_label.visible = waiting
 	accept_name.visible = waiting
+	var content := ""
+	if state.phase == State.Phase.DIAGNOSTICS:
+		content = State.Awakening.visible_text(state.phase_time)
+	if waiting or state.phase == State.Phase.DIAGNOSTICS and state.phase_time >= State.Awakening.RESTORE_AT + 1.45:
+		content = State.Awakening.visible_text(State.Awakening.DESIGNATION_AT)
+		content += "\n\nDRONE FLEET ................ %s\nACTIVE DRONES .............. %d/%d" % [
+			"OFFLINE" if state.active_drones == 0 else "ONLINE", state.active_drones, State.DRONE_CAPACITY]
 	if waiting:
-		accept_name.disabled = designation.text.strip_edges().is_empty()
-		var line := "PRIMARY BOOT FAILED"
-		if int(state.phase_time * 3.0) % 7 == 1 and state.phase_time < 5.0:
-			line = "PRIM▲RY BO#T FAI_ED"
-		boot_text.text = "WATCHDOG RESET\n%s\nSAFE MODE ACTIVE" % line
-		return
-	boot_text.text = "DESIGNATION ACCEPTED\n"
-	if state.phase_time >= 0.45:
-		boot_text.text += "FRAME STRESS DETECTED\nLONG-RANGE ARRAY DAMAGED\n"
-	if state.phase_time >= 1.35:
-		boot_text.text += "\nMOTHERSHIP UPLINK\nMCV ASTERION   /   NO RESPONSE"
-	if state.phase_time >= 2.25:
-		boot_text.text += "\n\nRECOVERING LOCAL SENSORS…"
+		content += "\n\nVESSEL CLASS: ASTERION CONTROLLER DRONE\nREGISTERED DESIGNATION: %s\nHOST DESIGNATION AUTHORITY UNAVAILABLE." % state.controller_identifier
+	if boot_text.text != content:
+		boot_text.text = content
+	if waiting and boot_stage != state.phase:
+		designation.grab_focus()
+	boot_stage = state.phase
 
 func panel(contents: Control, surface: String, padding: int) -> PanelContainer:
 	var control := PanelContainer.new()
