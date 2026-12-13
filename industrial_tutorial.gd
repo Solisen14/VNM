@@ -51,6 +51,7 @@ var reactor_cuts := 0
 var reactor_hull_stock := 0
 var reactor_ready := false
 var energy := STARTER_ENERGY
+var emergency_solar := false
 var founder_name := Identity.SECOND
 var founder_identifier: String:
 	get:
@@ -396,7 +397,11 @@ func tick(game, delta: float) -> void:
 		Stage.CONTROLLER_FLIGHT:
 			tick_founder(delta)
 		Stage.COMMISSION, Stage.ONLINE:
+			if emergency_solar:
+				energy = minf(STARTER_ENERGY,energy+delta*6.0)
 			refinery.powered = reactor_ready and conduit_installed() > 0 and energy > 0.0 and REACTOR_OUTPUT >= refinery.power_draw
+			if emergency_solar and energy < 24.0:
+				refinery.powered = false
 			if refinery.can_operate():
 				var draw := float(refinery.power_draw) if stage == Stage.COMMISSION or refinery.processing() else 2.0
 				var required := delta * draw

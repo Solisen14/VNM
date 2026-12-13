@@ -1,3 +1,31 @@
+# VNM • The Last Watch
+
+**Playable tutorial prototype · Pass 7**
+Import `project.godot` in Godot 4.7.2 and press **F5** in the editor. Play from the fleet recall, or use **Start at first iron** on the opening screen to begin Chapter III. The latter loads a recorded game with HAL, Ada, four workers, a surveyed array and one working storage platform. It does not overwrite your manual save.
+
+| During play | Action |
+| --- | --- |
+| **T** | Cycle 1×, 2×, 4×, 8× and 16× after the flight lessons. Manual thrust or rotation restores 1×. |
+| **N** | Show control range and network coverage. |
+| **F5 / F9** | Save or load one local checkpoint. The header buttons do the same. |
+| **I / C** | Insights and cargo. After handoff these keys open the log and network. |
+| **Left click / right click** | Fly / interact in the first two chapters. Later, use the Orders panel to begin missions and click the map to confirm custom sites. |
+| **Frame project** | Bring the current site, signal or shipyard into view. |
+
+## Continuing past Pass 6
+
+Scan the Sensor Array, build the first platform and wait for one ingot to reach it. Choose **Begin the sisters chapter**. If hauling is paused, bring your controller back between the collection point and the refinery. If the starter reactor runs dry, unfold the emergency solar sheet. In the opening, **Skip intro** skips only the narrative sequence.
+
+Choose **Build at marked site** to accept a suggested berth, or choose your own location. **Fly to signal & repair** sends your vessel to the sister's position. You can enter a name first. Use **Resume intercept** after a diversion.
+
+**Queue missing parts** places the outstanding order. In the **Factory** tab, adjust quantities or select **First** to change priority. Each line produces one part at a time. **Authorize assembly** starts drone construction. Keep the order supplied until five crews are ready. The **Network** tab shows storage, power, flight duties and worker preferences. Read recovered records in **Log**.
+
+In the galaxy view, choose a sister and click a wedge or its button. Occupied bearings swap. Inspect the unsearched region before locking the four destinations. Launch is a separate action. Save before committing if you want to try another allocation.
+
+[Prototype scope, tuning and regression tests](docs/last-watch.md)
+
+---
+
 # VNM
 
 A Godot 4 prototype about five surviving control drones. The project opens with the loss of the MCV Asterion and the hard reboot of its first surviving controller.
