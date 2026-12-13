@@ -133,6 +133,7 @@ var miner_hull_site := -1
 var miner_assignments := 0
 var miner_cargo_type := "ore"
 var industry := Industry.new()
+var colony := preload("res://campaign/settlement.gd").new()
 var refinery_exposed := false
 var refinery_phase := RefineryPhase.BURIED
 var refinery_position := REFINERY_BAY
@@ -444,6 +445,12 @@ func set_phase(next: Phase) -> void:
 		chart_position()
 
 func tick(delta: float, turn: float, thrust: float) -> void:
+	if phase >= Phase.SAFE_MODE:
+		colony.last_contact += delta
+	if colony.enabled:
+		fly(delta,turn,thrust)
+		colony.tick(self,delta)
+		return
 	phase_time += delta
 	notice_time = maxf(0, notice_time - delta)
 	match phase:

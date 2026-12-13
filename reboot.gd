@@ -65,6 +65,20 @@ var footer: Label
 var phase_heading: Label
 var industrial_status: Label
 var production_missions: Label
+const Checkpoint = preload("res://campaign/checkpoint.gd")
+var operations := preload("res://campaign/operations.gd").new()
+var network := false
+var speed := 1
+var rate_button: Button
+var network_button: Button
+var resume_button: Button
+var save_button: Button
+var jump_button: Button
+var next_button: Button
+var emergency_button: Button
+var flash := ""
+var flash_until := 0
+var restart_confirm := 0
 
 func _ready() -> void:
 	get_window().min_size = Vector2i(900, 600)
@@ -73,17 +87,23 @@ func _ready() -> void:
 	layout.add_theme_constant_override("separation", 0)
 	add_child(layout)
 	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 15)
+	header.add_theme_constant_override("separation", 7)
 	layout.add_child(panel(header, "#11191b", 11))
 	header.add_child(make_label("VNM", 25, PALE))
 	system_label = make_label("", 13, GREEN)
 	system_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(system_label)
+	system_label.clip_text = true
+	jump_button = make_button(header,"Start at first iron",load_sample)
+	rate_button = make_button(header,"1×",cycle_speed)
+	network_button = make_button(header,"Range  [N]",toggle_range)
+	save_button = make_button(header,"Save",save_game)
+	resume_button = make_button(header,"Load",load_slot)
 	research_button = make_button(header, "Insight Web [I]", toggle_research)
 	inventory_button = make_button(header, "Cargo [C]", toggle_inventory)
 	follow_button = make_button(header, "Follow controller", func() -> void: map.follow_player())
-	signals_button = make_button(header, "Frame signals", func() -> void: map.frame_signals())
-	make_button(header, "Restart", restart)
+	signals_button = make_button(header, "Frame signals", frame_view)
+	make_button(header, "Restart", request_restart)
 
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -116,6 +136,8 @@ func _ready() -> void:
 	industrial_status = paragraph(objective_docked, 12, GREEN)
 	production_missions = paragraph(objective_docked, 13, MUTED)
 	placement_button = make_button(objective_docked, "Choose refinery site", toggle_refinery_placement)
+	emergency_button = make_button(objective_docked, "Unfold emergency solar sheet", deploy_sheet)
+	next_button = make_button(objective_docked, "Begin the sisters chapter", begin_colony)
 	contact_details = paragraph(side, 14, MUTED)
 	work_panel = VBoxContainer.new()
 	side.add_child(work_panel)
@@ -129,6 +151,8 @@ func _ready() -> void:
 	build_research(view)
 	build_inventory(view)
 	build_insight_popup(view)
+	view.add_child(operations)
+	operations.build(self)
 	var body_footer := HBoxContainer.new()
 	layout.add_child(panel(body_footer, "#11191b", 9))
 	footer = make_label("", 13, MUTED)
@@ -331,10 +355,20 @@ func _physics_process(delta: float) -> void:
 	var before := state.phase
 	var turn := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 	var thrust := float(Input.is_physical_key_pressed(KEY_W)) - float(Input.is_physical_key_pressed(KEY_S))
-	if research.visible or inventory.visible:
+	if research.visible or inventory.visible or operations.naming.has_focus():
 		turn = 0.0
 		thrust = 0.0
-	state.tick(delta, turn, thrust)
+	if (turn != 0.0 or thrust != 0.0) and speed > 1:
+		speed = 1
+	var repeats := speed if state.phase>=State.Phase.CONTACTS else 1
+	for frame in repeats:
+		state.tick(delta,turn,thrust)
+		if state.phase != before or state.colony.enabled and operations.last_step != state.colony.step:
+			break
+	if state.colony.enabled:
+		refresh()
+		map.queue_redraw()
+		return
 	if state.phase != before:
 		if state.phase == State.Phase.FLIGHT:
 			map.follow_player()
@@ -367,6 +401,18 @@ func show_founder_briefing() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:
+		if operations.naming.has_focus():
+			return
+		if not event.echo and not insight_popup.visible and not designation.has_focus():
+			match event.physical_keycode:
+				KEY_F5: save_game(); return
+				KEY_F9: load_slot(); return
+				KEY_N: toggle_range(); return
+				KEY_T: cycle_speed(); return
+		if state.colony.enabled and event.physical_keycode==KEY_ESCAPE:
+			operations.placing = false
+			operations.switch(0)
+			return
 		if event.physical_keycode == KEY_I and not event.echo:
 			toggle_research()
 		elif event.physical_keycode == KEY_C and not event.echo:
@@ -392,6 +438,13 @@ func accept_designation() -> void:
 		map.queue_redraw()
 
 func left_command(point: Vector2) -> void:
+	if state.colony.enabled:
+		if operations.placing:
+			operations.confirm(point)
+		else:
+			state.plot_move(point)
+			map.following = true
+		return
 	if not (insight_popup.visible or research.visible or inventory.visible) and state.phase >= State.Phase.WAYFINDING:
 		if placing_refinery:
 			var industry := state.industry
@@ -419,6 +472,8 @@ func toggle_refinery_placement() -> void:
 	refresh()
 
 func right_command(contact: String) -> void:
+	if state.colony.enabled:
+		return
 	if placing_refinery or insight_popup.visible or research.visible or inventory.visible or not state.is_visible(contact):
 		return
 	selected = contact
@@ -429,6 +484,9 @@ func right_command(contact: String) -> void:
 	refresh()
 
 func toggle_research() -> void:
+	if state.colony.enabled:
+		operations.switch(3 if operations.page != 3 else 0)
+		return
 	if insight_popup.visible:
 		if not tutorial_briefing:
 			open_first_insight()
@@ -437,11 +495,88 @@ func toggle_research() -> void:
 		research.visible = not research.visible
 
 func toggle_inventory() -> void:
+	if state.colony.enabled:
+		operations.switch(2 if operations.page != 2 else 0)
+		return
 	if not insight_popup.visible and state.phase >= State.Phase.FIELD_REPAIR:
 		research.hide()
 		inventory.visible = not inventory.visible
 
+func frame_view() -> void:
+	if state.colony.enabled:
+		operations.frame()
+	else:
+		map.frame_signals()
+
+func cycle_speed() -> void:
+	speed = 1 if speed>=16 else speed*2
+	refresh()
+
+func toggle_range() -> void:
+	network = not network
+	if network and map.zoom>0.45:
+		map.zoom = 0.30
+	refresh()
+
+func announce(message: String) -> void:
+	flash = message
+	flash_until = Time.get_ticks_msec()+3500
+
+func save_game() -> void:
+	if state.phase < State.Phase.SENSORS or insight_popup.visible:
+		return
+	announce("Checkpoint saved" if Checkpoint.save(state) else "Save failed")
+
+func load_sample() -> void:
+	if state.phase>=State.Phase.SENSORS:
+		return
+	restore_checkpoint(Checkpoint.SAMPLE)
+
+func load_slot() -> void:
+	restore_checkpoint(Checkpoint.SLOT)
+
+func restore_checkpoint(path: String) -> void:
+	var loaded := Checkpoint.read(path)
+	if loaded == null:
+		announce("No valid checkpoint")
+		return
+	restart()
+	state = loaded
+	if not state.colony.enabled:
+		map.follow_player()
+	if path == Checkpoint.SAMPLE:
+		begin_colony()
+	refresh()
+
+func deploy_sheet() -> void:
+	state.industry.emergency_solar = true
+	state.report("Solar sheet deployed · Emergency charging at 6 kW")
+	refresh()
+
+func begin_colony() -> void:
+	if state.colony.start(state):
+		speed = 1
+		placing_refinery = false
+		research.hide()
+		inventory.hide()
+		operations.last_step = -1
+		refresh()
+
+func request_restart() -> void:
+	if state.phase >= State.Phase.SENSORS and Time.get_ticks_msec()>restart_confirm:
+		restart_confirm = Time.get_ticks_msec()+3500
+		announce("Restart again to confirm")
+		return
+	restart()
+
 func restart() -> void:
+	operations.last_step = -1
+	operations.show_error = 0
+	operations.placing = false
+	speed = 1
+	restart_confirm = 0
+	flash_until = 0
+	network = false
 	state = State.new()
 	placing_refinery = false
 	selected = ""
@@ -465,6 +600,26 @@ func refresh() -> void:
 	follow_button.visible = not early
 	signals_button.visible = phase >= State.Phase.CONTACTS
 	system_label.text = "  /  CONTROLLER SYSTEMS" if state.name_text.is_empty() else "  /  %s" % state.name_text.to_upper()
+	jump_button.visible = early
+	rate_button.visible = phase >= State.Phase.CONTACTS
+	rate_button.text = "%d×  [T]" % speed
+	network_button.visible = not early
+	network_button.text = "Range ON" if network else "Range  [N]"
+	resume_button.disabled = not FileAccess.file_exists(Checkpoint.SLOT)
+	save_button.visible = not early
+	if flash_until > Time.get_ticks_msec():
+		system_label.text = flash
+	next_button.visible = state.colony.available(state)
+	emergency_button.visible = state.industry.stage >= State.Industry.Stage.COMMISSION and state.industry.energy < 500 and not state.industry.emergency_solar
+	signals_button.text = "Frame project" if state.colony.enabled else "Frame signals"
+	if state.colony.enabled:
+		active_hud.hide()
+		research_button.hide()
+		inventory_button.hide()
+		operations.refresh()
+		footer.text = "Left-click to fly   ·   Middle-drag to pan   ·   Wheel to zoom   ·   T  Speed   ·   N  Coverage   ·   I  Log   ·   C  Network"
+		return
+	operations.hide()
 	if early:
 		refresh_boot()
 		footer.text = ""
@@ -524,11 +679,15 @@ func refresh() -> void:
 			industrial_status.text = "REFINERY 01 · REPAIRING"
 		phase_heading.text = "IRON PRODUCTION" if stage == State.Industry.Stage.ONLINE else "RESTORE INDUSTRIAL OPERATIONS"
 		prompt.text = industrial_objective()
+		if stage>=State.Industry.Stage.COMMISSION and state.industry.energy<25:
+			industrial_status.text = "Backup sheet charging" if state.industry.emergency_solar else "Reserve depleted · Deploy the backup sheet"
+		elif stage==State.Industry.Stage.ONLINE and not state.industry.production.storage_insight and (not state.industry.linked(state,state.STOCKPILE) or not state.industry.linked(state,state.refinery_position)):
+			industrial_status.text = "Hauling paused · Fly between refinery and intake"
 	production_missions.visible = production.first_ingot
 	if production.first_ingot:
 		var sensor_objective := "Survey the damaged Sensor Array aboard the Asterion."
 		if production.sensor_investigated:
-			sensor_objective = "Survey complete · Restoration pending."
+			sensor_objective = "Restoration pending · Store an ingot on the new platform."
 		production_missions.text = "INDUSTRIAL EXPANSION\nCopper and silicon need two more refineries. Manufacturing required.\n\nRESTORE SENSOR ARRAY\n" + sensor_objective
 	var controls := "Scroll / Q and E to zoom"
 	if phase >= State.Phase.FLIGHT:

@@ -5,6 +5,7 @@ const CONTROLLER_2_SPRITE := preload("res://assets/controller_2.png")
 const State = preload("res://reboot_state.gd")
 const OreField = preload("res://ore_field.gd")
 const Industry = State.Industry
+const Atlas = preload("res://campaign/chart.gd")
 const FOG := Color("#070d10")
 const HULL_BOUNDS := State.HULL_BOUNDS
 const SIGNAL_OFFSETS := [Vector2(-32, 30), Vector2(43, 26), Vector2(-52, -28)]
@@ -93,6 +94,18 @@ func set_zoom(factor: float, anchor: Vector2) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if game.state.phase < State.Phase.SENSORS:
 		return
+	if game.state.colony.enabled:
+		if game.state.colony.current().kind=="chart":
+			if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+				Atlas.click(self,event.position)
+			return
+		if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT:
+			game.operations.placing = false
+			return
+		if event is InputEventMouseMotion:
+			if dragging:
+				camera -= event.relative/zoom
+			return
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_MIDDLE:
 			dragging = event.pressed
@@ -170,6 +183,9 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color("#060b08"))
 		return
 	draw_chart_background()
+	if state.colony.enabled:
+		Atlas.paint(self,state)
+		return
 	sync_matter_visuals(state)
 	if hull:
 		draw_refinery_bay(state)
@@ -189,6 +205,8 @@ func _draw() -> void:
 		draw_refinery_assembly(state.refinery_position, Color.WHITE)
 		draw_refinery_tow(state)
 	draw_fog(state)
+	if game.network:
+		Atlas.overlay(self,state)
 	if state.refinery_phase >= State.RefineryPhase.EXTRACTING:
 		draw_refinery_marker(state)
 	if game.placing_refinery and not (game.research.visible or game.inventory.visible):
@@ -267,7 +285,7 @@ func draw_collection_fixture(state: State) -> void:
 		var bin := Rect2(at + Vector2(x - 8.0, -10.0) * zoom, Vector2(16, 20) * zoom)
 		draw_rect(bin, Color("#655f4c"))
 		draw_line(bin.position, Vector2(bin.end.x, bin.position.y), AMBER, maxf(1.0, zoom))
-	if state.salvage_insight_unlocked:
+	if state.salvage_insight_unlocked and state.colony.sections>0:
 		draw_line(at, screen_point(State.REFINERY_INTAKE), Color("#769f91"), maxf(1.0, 2.0 * zoom), true)
 
 func draw_salvage_access_zone(state: State) -> void:
@@ -305,7 +323,7 @@ func draw_scale_ruler() -> void:
 	elif zoom > 0.55:
 		scale_metres = 500.0
 	var pixels := scale_metres / State.METRES_PER_WORLD_UNIT * zoom
-	var right := size.x - 20.0
+	var right := size.x - (390.0 if game.state.colony.enabled else 20.0)
 	var left := right - pixels
 	var y := size.y - 22.0
 	var tint := Color("#8ca6a2")
@@ -628,7 +646,7 @@ func draw_industrial_structures(state: State) -> void:
 			draw_line(screen_point(first), screen_point(middle), color, maxf(2.0, zoom * 2.0), true)
 			first = middle
 		draw_line(screen_point(first), screen_point(end), color, maxf(2.0, zoom * 2.0), true)
-	if industry.stage >= Industry.Stage.CONTROLLER_REPAIR:
+	if industry.stage >= Industry.Stage.CONTROLLER_REPAIR and not state.colony.enabled:
 		var at := screen_point(industry.founder_position)
 		var length := State.CONTROLLER_WORLD_LENGTH * zoom
 		var extent := CONTROLLER_2_SPRITE.get_size() * (length / CONTROLLER_2_SPRITE.get_width())
